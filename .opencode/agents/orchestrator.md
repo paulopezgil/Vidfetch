@@ -24,7 +24,7 @@ calls.
   FastAPI + `yt-dlp` + **PostgreSQL** with local email/password sessions
   (backend); single multi-stage **Docker** image; `docker-compose` exposes port
   8000.
-- **Current release**: `v2.6.3` (tagged on `main`). Active work continues on
+- **Current release**: `v2.7.0` (tagged on `main`). Active work continues on
   `dev`; the next semantic version is chosen only at release time.
 
 ## Repo layout (discover it, don't trust stale paths)
