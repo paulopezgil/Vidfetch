@@ -650,8 +650,10 @@ scripts/                     migrations, admin CLI wrapper, checks
   treatment. The PostgreSQL database remains the durable source of truth and
   media can be downloaded again. The UI keeps saved songs permanent, so it does
   not offer an un-download action.
-- The interface is currently Catalan only; the Settings language control is a
-  placeholder for future locales.
+- The interface ships in Catalan (default), Basque and Arabic; the language
+  selector in **Configuració → Idioma** applies immediately and persists per
+  browser. Arabic switches the shell to right-to-left. Third-party titles and
+  descriptions, and backend error messages, keep their original language.
 - Large playlists consume disk until the media cache is managed.
 - `yt-dlp` extractors change over time; keep the backend image updated.
 
