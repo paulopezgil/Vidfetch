@@ -794,6 +794,423 @@ def test_download_video_failed_retry_is_redacted(tmp_path, settings, monkeypatch
     assert "token=abc" not in excinfo.value.message
 
 
+# ---------------------------------------------------------------------------
+# mp3 native-audio fallback (music must never fail the user)
+# ---------------------------------------------------------------------------
+
+
+def _native_audio_success(ext: str = "webm"):
+    """Second attempt writes the untouched source stream and reports it."""
+
+    def factory(opts, url, download):
+        path = Path(
+            opts["outtmpl"].replace("%(id)s", "vid1").replace("%(ext)s", ext)
+        )
+        path.write_bytes(b"native-audio")
+        opts["progress_hooks"][0](
+            {
+                "status": "downloading",
+                "downloaded_bytes": 10,
+                "total_bytes": 20,
+            }
+        )
+        return {
+            "id": "vid1",
+            "title": "Track",
+            "ext": ext,
+            "extractor_key": "Youtube",
+            "thumbnail": "https://img.example.test/t.jpg",
+            "requested_downloads": [{"filepath": str(path)}],
+        }
+
+    return factory
+
+
+def _fail_then_succeed(failure: Exception):
+    """Raise ``failure`` on the first yt-dlp run, then deliver native audio."""
+    attempts: list[dict] = []
+    native = _native_audio_success()
+
+    def factory(opts, url, download):
+        attempts.append(opts)
+        if len(attempts) == 1:
+            raise failure
+        return native(opts, url, download)
+
+    return factory, attempts
+
+
+@pytest.mark.parametrize(
+    "ext",
+    ["webm", "m4a", "opus"],
+)
+def test_download_video_mp3_falls_back_to_native_audio_on_postprocessing_error(
+    ext, tmp_path, settings, monkeypatch
+):
+    attempts: list[dict] = []
+    native = _native_audio_success(ext)
+
+    def factory(opts, url, download):
+        attempts.append(opts)
+        if len(attempts) == 1:
+            raise yt_dlp.utils.PostProcessingError("ffmpeg not found")
+        return native(opts, url, download)
+
+    _install_ydl(monkeypatch, factory)
+    seen: list[dict] = []
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "mp3",
+        False,
+        tmp_path / "work",
+        seen.append,
+        lambda: False,
+        settings,
+        album="My album",
+    )
+
+    # Two runs only: the failed MP3 conversion and the native retry.
+    assert len(FakeYDL.instances) == 2
+    first, retry = FakeYDL.instances
+    assert len(attempts) == 2
+
+    # The first attempt really was the MP3 profile.
+    assert first["format"] == "bestaudio/best"
+    assert [pp["key"] for pp in first["postprocessors"]] == ["FFmpegExtractAudio"]
+    assert first["postprocessor_args"] == {"ffmpeg": ["-metadata", "album=My album"]}
+
+    # The retry drops the extraction postprocessor and its MP3-only args.
+    assert "postprocessors" not in retry
+    assert "postprocessor_args" not in retry
+    assert retry["format"] == "bestaudio/best"
+    # Everything else survives: hooks, template, size cap, playlist guard.
+    assert retry["progress_hooks"] == first["progress_hooks"]
+    assert retry["outtmpl"] == first["outtmpl"]
+    assert retry["max_filesize"] == settings.max_asset_bytes
+    assert retry["noplaylist"] is True
+
+    # The result reports the real native file and container, and progress from
+    # the retry reached the callback.
+    assert result["id"] == "vid1"
+    assert result["filepath"] == str(tmp_path / "work" / f"vid1.{ext}")
+    assert result["ext"] == ext
+    assert Path(result["filepath"]).read_bytes() == b"native-audio"
+    assert [payload["status"] for payload in seen] == ["downloading"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # The wording yt-dlp's YoutubeDL wrapper actually produces.
+        "ERROR: Postprocessing: ffmpeg not found. Please install or provide "
+        "the path using --ffmpeg-location",
+        "ERROR: Postprocessing: ffprobe and ffmpeg not found. Please install "
+        "or provide the path using --ffmpeg-location",
+        "ERROR: Postprocessing: audio conversion failed: ffmpeg exited with "
+        "code 1",
+    ],
+)
+def test_download_video_mp3_falls_back_on_postprocessing_download_error(
+    message, tmp_path, settings, monkeypatch
+):
+    factory, attempts = _fail_then_succeed(yt_dlp.utils.DownloadError(message))
+    _install_ydl(monkeypatch, factory)
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "mp3",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+    )
+
+    assert len(attempts) == 2
+    assert len(FakeYDL.instances) == 2
+    retry = FakeYDL.instances[1]
+    assert "postprocessors" not in retry
+    assert "postprocessor_args" not in retry
+    assert retry["format"] == "bestaudio/best"
+    assert result["ext"] == "webm"
+    assert Path(result["filepath"]).read_bytes() == b"native-audio"
+
+
+def test_download_video_mp3_postprocessing_failure_is_redacted_when_unrecoverable(
+    tmp_path, settings, monkeypatch
+):
+    def factory(opts, url, download):
+        if len(FakeYDL.instances) == 1:
+            raise yt_dlp.utils.PostProcessingError("ffmpeg not found")
+        raise yt_dlp.utils.DownloadError(
+            "connection refused for https://user:pass@example.test/v?api_key=xyz"
+        )
+
+    _install_ydl(monkeypatch, factory)
+
+    with pytest.raises(ytdlp.DownloadError) as excinfo:
+        ytdlp.download_video(
+            "https://example.test/v",
+            "mp3",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: False,
+            settings,
+        )
+
+    # No third attempt, no leaked credentials, friendly message.
+    assert len(FakeYDL.instances) == 2
+    assert excinfo.value.code == "download_failed"
+    assert "user:pass" not in excinfo.value.message
+    assert "api_key=xyz" not in excinfo.value.message
+    assert "Network error" in excinfo.value.message
+
+
+def test_download_video_mp3_native_fallback_failure_hides_raw_ffmpeg(
+    tmp_path, settings, monkeypatch
+):
+    def factory(opts, url, download):
+        raise yt_dlp.utils.PostProcessingError(
+            "ffmpeg not found at /srv/secret/ffmpeg"
+        )
+
+    _install_ydl(monkeypatch, factory)
+
+    with pytest.raises(ytdlp.DownloadError) as excinfo:
+        ytdlp.download_video(
+            "https://example.test/v",
+            "mp3",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: False,
+            settings,
+        )
+
+    assert len(FakeYDL.instances) == 2
+    assert excinfo.value.code == "download_failed"
+    assert "FFmpeg" in excinfo.value.message
+    assert "/srv/secret/ffmpeg" not in excinfo.value.message
+
+
+def test_download_video_video_profile_postprocessing_error_still_fails(
+    tmp_path, settings, monkeypatch
+):
+    """The native-audio fallback is music-only; video keeps the strict failure."""
+    _install_ydl(
+        monkeypatch,
+        lambda opts, url, download: (_ for _ in ()).throw(
+            yt_dlp.utils.PostProcessingError("ffmpeg not found")
+        ),
+    )
+
+    with pytest.raises(ytdlp.DownloadError) as excinfo:
+        ytdlp.download_video(
+            "https://example.test/v",
+            "720p",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: False,
+            settings,
+        )
+
+    assert len(FakeYDL.instances) == 1
+    assert excinfo.value.code == "download_failed"
+    assert "FFmpeg" in excinfo.value.message
+
+
+def test_download_video_mp3_fallback_is_cancelled_before_the_retry(
+    tmp_path, settings, monkeypatch
+):
+    state = {"cancel": False}
+
+    def factory(opts, url, download):
+        state["cancel"] = True
+        raise yt_dlp.utils.PostProcessingError("ffmpeg not found")
+
+    _install_ydl(monkeypatch, factory)
+
+    with pytest.raises(ytdlp.DownloadCancelled):
+        ytdlp.download_video(
+            "https://example.test/v",
+            "mp3",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: state["cancel"],
+            settings,
+        )
+
+    assert len(FakeYDL.instances) == 1
+
+
+def test_download_video_mp3_format_retry_then_postprocessing_fallback(
+    tmp_path, settings, monkeypatch
+):
+    """The full bounded chain: format retry, then the native-audio fallback."""
+    attempts: list[dict] = []
+    native = _native_audio_success("webm")
+
+    def factory(opts, url, download):
+        attempts.append(opts)
+        if len(attempts) == 1:
+            raise yt_dlp.utils.DownloadError("Requested format is not available")
+        if len(attempts) == 2:
+            # The format retry still carries the MP3 extractor and fails on it.
+            assert [pp["key"] for pp in opts["postprocessors"]] == [
+                "FFmpegExtractAudio"
+            ]
+            raise yt_dlp.utils.PostProcessingError("ffmpeg not found")
+        return native(opts, url, download)
+
+    _install_ydl(monkeypatch, factory)
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "mp3",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+    )
+
+    assert len(attempts) == 3
+    assert [opts["format"] for opts in attempts] == [
+        "bestaudio/best",
+        "bestaudio/best",
+        "bestaudio/best",
+    ]
+    assert "postprocessors" not in attempts[2]
+    assert "postprocessor_args" not in attempts[2]
+    assert result["ext"] == "webm"
+
+
+def test_download_video_mp3_fallback_embeds_no_cover_art_on_non_mp3(
+    tmp_path, settings, monkeypatch
+):
+    factory, _ = _fail_then_succeed(
+        yt_dlp.utils.PostProcessingError("ffmpeg not found")
+    )
+    _install_ydl(monkeypatch, factory)
+    calls: list[tuple] = []
+
+    def spy(path, cover, album):
+        calls.append((Path(path), cover, album))
+        return True
+
+    monkeypatch.setattr(ytdlp, "_embed_cover_art", spy)
+    cover = tmp_path / "cover.jpg"
+    cover.write_bytes(b"jpeg")
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "mp3",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+        album="My album",
+        cover=cover,
+    )
+
+    assert result["ext"] == "webm"
+    # ID3 artwork is meaningless for the native stream: the embed is skipped.
+    assert calls == []
+
+
+def test_download_video_mp3_success_embeds_cover_art_on_the_mp3(
+    tmp_path, settings, monkeypatch
+):
+    def factory(opts, url, download):
+        path = Path(
+            opts["outtmpl"].replace("%(id)s", "vid1").replace("%(ext)s", "mp3")
+        )
+        path.write_bytes(b"mp3-bytes")
+        return {
+            "id": "vid1",
+            "title": "Track",
+            "ext": "mp3",
+            "extractor_key": "Youtube",
+            "requested_downloads": [{"filepath": str(path)}],
+        }
+
+    _install_ydl(monkeypatch, factory)
+    calls: list[tuple] = []
+
+    def spy(path, cover, album):
+        calls.append((Path(path), cover, album))
+        return True
+
+    monkeypatch.setattr(ytdlp, "_embed_cover_art", spy)
+    cover = tmp_path / "cover.jpg"
+    cover.write_bytes(b"jpeg")
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "mp3",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+        album="My album",
+        cover=cover,
+    )
+
+    assert result["ext"] == "mp3"
+    assert calls == [(Path(result["filepath"]), cover, "My album")]
+
+
+def test_native_audio_opts_strip_only_the_audio_extractor():
+    opts = {
+        "format": "bestaudio/best",
+        "outtmpl": "/tmp/%(id)s.%(ext)s",
+        "progress_hooks": ["hook"],
+        "postprocessors": [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"},
+            {"key": "SomeOtherPP"},
+        ],
+        "postprocessor_args": {"ffmpeg": ["-metadata", "album=X"]},
+    }
+
+    native = ytdlp._native_audio_opts(opts)
+
+    assert native["format"] == "bestaudio/best"
+    assert native["outtmpl"] == opts["outtmpl"]
+    assert native["progress_hooks"] == opts["progress_hooks"]
+    assert native["postprocessors"] == [{"key": "SomeOtherPP"}]
+    assert "postprocessor_args" not in native
+    # The original options are not mutated (the failed attempt keeps its chain).
+    assert [pp["key"] for pp in opts["postprocessors"]] == [
+        "FFmpegExtractAudio",
+        "SomeOtherPP",
+    ]
+    assert opts["postprocessor_args"] == {"ffmpeg": ["-metadata", "album=X"]}
+
+
+def test_is_postprocessing_failure_detection():
+    assert ytdlp._is_postprocessing_failure(
+        yt_dlp.utils.PostProcessingError("ffmpeg not found")
+    )
+    assert ytdlp._is_postprocessing_failure(
+        yt_dlp.utils.DownloadError(
+            "ERROR: Postprocessing: ffprobe and ffmpeg not found. Please install"
+        )
+    )
+    # Unrelated download/format failures are not postprocessing failures.
+    assert not ytdlp._is_postprocessing_failure(
+        yt_dlp.utils.DownloadError("Requested format is not available")
+    )
+    assert not ytdlp._is_postprocessing_failure(
+        yt_dlp.utils.DownloadError("Video unavailable")
+    )
+
+
 def test_download_video_without_output_file_fails(tmp_path, settings, monkeypatch):
     _install_ydl(
         monkeypatch,
