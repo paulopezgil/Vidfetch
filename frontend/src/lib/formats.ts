@@ -1,4 +1,5 @@
 import type { DownloadFormat } from "../types/v2";
+import { translate } from "../i18n";
 
 /**
  * Video quality levels offered by the menu, lowest first.
@@ -128,8 +129,8 @@ export function formatLabel(selector: string): string {
   const format = formatFromSelector(selector);
   // Everything audio-only (including the legacy `audio` selector) is the
   // single music profile the UI offers.
-  if (format === "mp3" || format === "audio") return "Música (MP3 320)";
-  if (format === "min") return "Mínima";
-  if (format === "normal") return "Normal · 720p";
-  return "Màxima";
+  if (format === "mp3" || format === "audio") return translate("format.music");
+  if (format === "min") return translate("format.min");
+  if (format === "normal") return translate("format.normal");
+  return translate("format.max");
 }

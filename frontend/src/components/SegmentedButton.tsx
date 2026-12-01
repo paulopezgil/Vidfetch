@@ -5,6 +5,8 @@ interface Option {
   label: string;
   icon?: string;
   disabled?: boolean;
+  /** Mirror the icon in RTL layouts (directional glyphs such as `login`). */
+  mirrorInRtl?: boolean;
 }
 
 interface SegmentedButtonProps {
@@ -48,7 +50,7 @@ export default function SegmentedButton({
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
             className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2.5 text-label-large transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary disabled:pointer-events-none disabled:opacity-[0.38] sm:flex-none sm:gap-2 sm:px-4 ${
-              index > 0 ? "border-l border-outline" : ""
+              index > 0 ? "border-s border-outline" : ""
             } ${
               selected
                 ? "bg-primary text-on-primary"
@@ -57,14 +59,21 @@ export default function SegmentedButton({
           >
             {compact ? (
               option.icon ? (
-                <Icon name={option.icon} className="text-[18px]" />
+                <Icon
+                  name={option.icon}
+                  className={`text-[18px] ${
+                    option.mirrorInRtl ? "rtl:-scale-x-100" : ""
+                  }`}
+                />
               ) : null
             ) : selected ? (
               <Icon name="check" className="text-[18px]" />
             ) : option.icon ? (
               <Icon
                 name={option.icon}
-                className="hidden text-[18px] sm:inline"
+                className={`hidden text-[18px] sm:inline ${
+                  option.mirrorInRtl ? "rtl:-scale-x-100" : ""
+                }`}
               />
             ) : null}
             <span

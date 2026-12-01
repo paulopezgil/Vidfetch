@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthProvider";
 import type { AdminUser, AdminUserList } from "../types/auth";
 import { approveUser, listAdminUsers, revokeUser } from "../lib/api";
 import { formatDate } from "../lib";
+import { useI18n } from "../i18n";
 import AdminPasswordResetDialog from "../components/AdminPasswordResetDialog";
 import Button from "../components/Button";
 import Card from "../components/Card";
@@ -13,6 +14,7 @@ import Spinner from "../components/Spinner";
 import { useToast } from "../components/Toast";
 
 function ApprovalChip({ approved }: { approved: boolean }) {
+  const { t } = useI18n();
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-label-medium ${
@@ -25,12 +27,13 @@ function ApprovalChip({ approved }: { approved: boolean }) {
         name={approved ? "check_circle" : "schedule"}
         className="text-[16px]"
       />
-      {approved ? "Aprovat" : "Pendent"}
+      {approved ? t("admin.approved") : t("admin.pending")}
     </span>
   );
 }
 
 function RoleChip({ role }: { role: AdminUser["app_role"] }) {
+  const { t } = useI18n();
   const isAdmin = role === "admin";
   return (
     <span
@@ -44,13 +47,14 @@ function RoleChip({ role }: { role: AdminUser["app_role"] }) {
         name={isAdmin ? "shield_person" : "person"}
         className="text-[16px]"
       />
-      {isAdmin ? "Administrador" : "Usuari"}
+      {isAdmin ? t("admin.admin") : t("admin.user")}
     </span>
   );
 }
 
 export default function AdminPage() {
   const { profile: me } = useAuth();
+  const { t } = useI18n();
   const toast = useToast();
   const [data, setData] = useState<AdminUserList | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,12 +70,12 @@ export default function AdminPage() {
       setError(null);
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "No s’ha pogut carregar la llista.",
+        e instanceof Error ? e.message : t("admin.loadFailed"),
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -96,14 +100,14 @@ export default function AdminPage() {
       }
       toast(
         action === "approve"
-          ? `Accés aprovat per a ${user.email}`
-          : `Accés revocat per a ${user.email}`,
+          ? t("admin.accessApproved", { email: user.email })
+          : t("admin.accessRevoked", { email: user.email }),
         "success",
       );
       await load();
     } catch (e) {
       const message =
-        e instanceof Error ? e.message : "No s’ha pogut actualitzar l’usuari.";
+        e instanceof Error ? e.message : t("admin.updateFailed");
       setError(message);
       toast(message, "error");
     } finally {
@@ -118,10 +122,9 @@ export default function AdminPage() {
     <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-title-large text-on-surface">Usuaris</h2>
+          <h2 className="text-title-large text-on-surface">{t("admin.title")}</h2>
           <p className="mt-1 text-body-medium text-on-surface-variant">
-            Aprova o revoca l’accés dels comptes. Els canvis són immediats al
-            servidor.
+            {t("admin.subtitle")}
           </p>
         </div>
         <Button
@@ -134,7 +137,7 @@ export default function AdminPage() {
           ) : (
             <Icon name="refresh" className="text-[20px]" />
           )}
-          Actualitza
+          {t("admin.refresh")}
         </Button>
       </div>
 
@@ -146,19 +149,21 @@ export default function AdminPage() {
           role="status"
           aria-live="polite"
         >
-          <Spinner /> Carregant usuaris…
+          <Spinner /> {t("admin.loading")}
         </div>
       ) : users.length === 0 ? (
         <EmptyState
           icon="group"
-          title="Encara no hi ha usuaris"
-          description="Quan algú creï un compte, apareixerà aquí per aprovar-lo."
+          title={t("admin.emptyTitle")}
+          description={t("admin.emptyBody")}
         />
       ) : (
         <>
           <p className="text-body-small text-on-surface-variant">
-            {data?.total ?? users.length} usuaris · {pendingCount} pendents
-            d’aprovació
+            {t("admin.summary", {
+              total: data?.total ?? users.length,
+              pending: pendingCount,
+            })}
           </p>
           <Card variant="outlined" className="overflow-hidden">
             {users.map((user, index) => {
@@ -177,11 +182,11 @@ export default function AdminPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate text-title-small text-on-surface">
-                        {user.email || "(sense correu)"}
+                        {user.email || t("admin.noEmail")}
                       </p>
                       {isSelf ? (
                         <span className="rounded-sm bg-secondary-container px-2 py-0.5 text-label-small text-on-secondary-container">
-                          Tu
+                          {t("admin.self")}
                         </span>
                       ) : null}
                     </div>
@@ -190,11 +195,15 @@ export default function AdminPage() {
                       <RoleChip role={user.app_role} />
                       {user.approved_at ? (
                         <span className="text-body-small text-on-surface-variant">
-                          Aprovat el {formatDate(user.approved_at)}
+                          {t("admin.approvedAt", {
+                            date: formatDate(user.approved_at),
+                          })}
                         </span>
                       ) : user.created_at ? (
                         <span className="text-body-small text-on-surface-variant">
-                          Creat el {formatDate(user.created_at)}
+                          {t("admin.createdAt", {
+                            date: formatDate(user.created_at),
+                          })}
                         </span>
                       ) : null}
                     </div>
@@ -206,13 +215,11 @@ export default function AdminPage() {
                       onClick={() => setResetUser(user)}
                       disabled={isSelf || busyId !== null}
                       title={
-                        isSelf
-                          ? "Utilitza Configuració per canviar la teva contrasenya"
-                          : undefined
+                        isSelf ? t("admin.resetSelfTitle") : undefined
                       }
                     >
                       <Icon name="key" className="text-[18px]" />
-                      Restableix la contrasenya
+                      {t("admin.resetPassword")}
                     </Button>
                     {user.is_approved ? (
                       <Button
@@ -221,9 +228,7 @@ export default function AdminPage() {
                         onClick={() => void mutate(user, "revoke")}
                         disabled={isSelf || busyId !== null}
                         title={
-                          isSelf
-                            ? "No pots revocar el teu propi compte"
-                            : undefined
+                          isSelf ? t("admin.revokeSelfTitle") : undefined
                         }
                       >
                         {busy ? (
@@ -231,7 +236,7 @@ export default function AdminPage() {
                         ) : (
                           <Icon name="block" className="text-[18px]" />
                         )}
-                        Revoca
+                        {t("admin.revoke")}
                       </Button>
                     ) : (
                       <Button
@@ -244,7 +249,7 @@ export default function AdminPage() {
                         ) : (
                           <Icon name="check" className="text-[18px]" />
                         )}
-                        Aprova
+                        {t("admin.approve")}
                       </Button>
                     )}
                   </div>
@@ -260,7 +265,7 @@ export default function AdminPage() {
         user={resetUser}
         onClose={() => setResetUser(null)}
         onReset={(user) =>
-          toast(`Contrasenya restablerta per a ${user.email}`, "success")
+          toast(t("admin.passwordReset", { email: user.email }), "success")
         }
       />
     </div>

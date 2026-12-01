@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { useI18n } from "../i18n";
 import Icon from "./Icon";
 
 /**
@@ -26,6 +27,8 @@ interface MenuItem {
   id: string;
   label: string;
   icon: string;
+  /** Mirror the icon in RTL layouts (directional glyphs). */
+  mirrorInRtl?: boolean;
   onSelect: () => void;
 }
 
@@ -40,6 +43,7 @@ interface MenuItem {
  */
 export default function UserMenu() {
   const { profile, logout } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,8 +90,11 @@ export default function UserMenu() {
 
   if (!profile) return null;
 
-  const label = `Compte de ${profile.email}`;
-  const roleLabel = profile.app_role === "admin" ? "Administració" : "Usuari";
+  const label = t("userMenu.account", { email: profile.email });
+  const roleLabel =
+    profile.app_role === "admin"
+      ? t("userMenu.roleAdmin")
+      : t("userMenu.roleUser");
   const initials = initialsFor(profile.email);
 
   async function leaveSession() {
@@ -106,21 +113,23 @@ export default function UserMenu() {
   const accountItems: MenuItem[] = [
     {
       id: "switch-account",
-      label: "Canvia de compte",
+      label: t("userMenu.switchAccount"),
       icon: "swap_horiz",
+      mirrorInRtl: true,
       onSelect: () => void leaveSession(),
     },
     {
       id: "sign-out",
-      label: "Tanca la sessió",
+      label: t("common.signOut"),
       icon: "logout",
+      mirrorInRtl: true,
       onSelect: () => void leaveSession(),
     },
   ];
   if (profile.app_role === "admin") {
     accountItems.push({
       id: "admin",
-      label: "Administració",
+      label: t("userMenu.roleAdmin"),
       icon: "admin_panel_settings",
       onSelect: () => navigate("/admin"),
     });
@@ -201,7 +210,7 @@ export default function UserMenu() {
           aria-label={label}
           aria-orientation="vertical"
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xs bg-surface-container py-2 shadow-elevation-2"
+          className="absolute end-0 top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xs bg-surface-container py-2 shadow-elevation-2"
         >
           <div role="presentation" className="px-3 pb-2 pt-1">
             <p
@@ -230,9 +239,14 @@ export default function UserMenu() {
                 close(true);
                 item.onSelect();
               }}
-              className="flex h-12 w-full items-center gap-3 px-3 text-left text-label-large text-on-surface transition-colors hover:bg-on-surface/8 focus-visible:bg-on-surface/12 focus-visible:outline-none active:bg-on-surface/12 disabled:pointer-events-none disabled:opacity-[0.38]"
+              className="flex h-12 w-full items-center gap-3 px-3 text-start text-label-large text-on-surface transition-colors hover:bg-on-surface/8 focus-visible:bg-on-surface/12 focus-visible:outline-none active:bg-on-surface/12 disabled:pointer-events-none disabled:opacity-[0.38]"
             >
-              <Icon name={item.icon} className="text-[20px]" />
+              <Icon
+                name={item.icon}
+                className={`text-[20px] ${
+                  item.mirrorInRtl ? "rtl:-scale-x-100" : ""
+                }`}
+              />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
             </button>
           ))}

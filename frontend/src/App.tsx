@@ -22,6 +22,7 @@ import NavigationBar from "./components/NavigationBar";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAdmin, RequireApproved, RequireAuth } from "./auth/guards";
 import AutoOfflineTransfer from "./offline/AutoOfflineTransfer";
+import { useI18n } from "./i18n";
 
 // Route-level code splitting: the shell and player stay in the initial bundle,
 // every page (and the dialogs it owns) loads on first navigation.
@@ -41,6 +42,7 @@ const Settings = lazy(() => import("./pages/Settings"));
 
 /** Shared loading state for every lazily loaded route. */
 function RouteFallback() {
+  const { t } = useI18n();
   return (
     <div
       role="status"
@@ -48,20 +50,21 @@ function RouteFallback() {
       className="flex min-h-[50vh] items-center justify-center gap-3 px-4 text-body-medium text-on-surface-variant"
     >
       <Spinner />
-      <span>S’està carregant…</span>
+      <span>{t("common.loading")}</span>
     </div>
   );
 }
 
 /** Navigation shell shared by every approved application route. */
 function AppShell() {
+  const { t } = useI18n();
   return (
     <>
       <a
         href="#main-content"
-        className="fixed left-4 top-3 z-[60] -translate-y-24 rounded-full bg-primary px-4 py-2 text-label-large text-on-primary shadow-elevation-2 transition-transform focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+        className="fixed start-4 top-3 z-[60] -translate-y-24 rounded-full bg-primary px-4 py-2 text-label-large text-on-primary shadow-elevation-2 transition-transform focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
       >
-        Salta al contingut
+        {t("common.skipToContent")}
       </a>
       <DownloadsProvider>
         <TransfersProvider>

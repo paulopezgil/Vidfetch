@@ -4,6 +4,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
+import { translate } from "../i18n";
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -138,22 +139,19 @@ export default class AppErrorBoundary extends Component<
     if (!error) return this.props.children;
 
     const styles = recoveryStyles(prefersDark());
-    const message = error.message?.trim() || "Error desconegut";
+    const message = error.message?.trim() || translate("errors.unknown");
 
     return (
       <div role="alert" style={styles.shell}>
         <div style={styles.card}>
-          <h1 style={styles.title}>No s’ha pogut carregar l’aplicació</h1>
-          <p style={styles.body}>
-            Hi ha hagut un error inesperat en iniciar Vidfetch. Recarrega la
-            pàgina per tornar-ho a provar.
-          </p>
+          <h1 style={styles.title}>{translate("errors.appLoadTitle")}</h1>
+          <p style={styles.body}>{translate("errors.appLoadBody")}</p>
           <button
             type="button"
             style={styles.button}
             onClick={() => window.location.reload()}
           >
-            Recarrega
+            {translate("common.reload")}
           </button>
           <pre style={styles.detail}>{message}</pre>
         </div>

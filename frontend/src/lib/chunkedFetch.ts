@@ -11,6 +11,7 @@
  * size, or the server ignores `Range`, the transfer degrades to one plain
  * request (still reporting progress when `Content-Length` is readable).
  */
+import { translate } from "../i18n";
 
 /** Default slice size (4 MiB): large enough to stay efficient, small enough
  * to keep the progress bar moving on a mobile connection. */
@@ -23,19 +24,24 @@ export const MAX_CHUNK_ATTEMPTS = 3;
 const RETRY_DELAYS_MS = [300, 900];
 
 /** Shown when the transfer cannot continue for a network/HTTP reason. */
-export const TRANSFER_FAILED_MESSAGE =
-  "No s’ha pogut enviar el fitxer. Torna-ho a provar.";
+export function transferFailedMessage(): string {
+  return translate("transfers.failedSend");
+}
 
 /** Shown when the assembled blob does not match the advertised size. */
-export const TRANSFER_INCOMPLETE_MESSAGE =
-  "La transferència s’ha interromput abans d’arribar al final.";
+export function transferIncompleteMessage(): string {
+  return translate("transfers.incomplete");
+}
 
 /** Shown when no signed URL could be used at all. */
-export const TRANSFER_PREPARE_FAILED_MESSAGE =
-  "No s’ha pogut preparar el fitxer per descarregar.";
+export function transferPrepareFailedMessage(): string {
+  return translate("transfers.prepareFailed");
+}
 
 /** Shown when the server answered with an empty body. */
-export const TRANSFER_EMPTY_MESSAGE = "El fitxer rebut és buit.";
+export function transferEmptyMessage(): string {
+  return translate("transfers.empty");
+}
 
 /** Report emitted while bytes are arriving. */
 export interface TransferProgress {
@@ -84,7 +90,7 @@ function normalizeTotal(value: number | null | undefined): number | null {
 
 function abortError(): Error {
   if (typeof DOMException !== "undefined") {
-    return new DOMException("La transferència s’ha cancel·lat.", "AbortError");
+    return new DOMException(translate("transfers.aborted"), "AbortError");
   }
   const error = new Error("Aborted");
   error.name = "AbortError";
@@ -216,10 +222,10 @@ async function requestRange(
 
     // 5xx and throttling are worth another try; anything else is final.
     if (response.status >= 500 || response.status === 429) continue;
-    throw new MediaTransferError(TRANSFER_FAILED_MESSAGE);
+    throw new MediaTransferError(transferFailedMessage());
   }
 
-  throw new MediaTransferError(TRANSFER_FAILED_MESSAGE);
+  throw new MediaTransferError(transferFailedMessage());
 }
 
 /** Plain, non-ranged request used when the server cannot serve slices. */
@@ -236,7 +242,7 @@ async function requestWhole(
     });
   } catch (error) {
     if (isAbortError(error) || signal?.aborted) throw abortError();
-    throw new MediaTransferError(TRANSFER_FAILED_MESSAGE);
+    throw new MediaTransferError(transferFailedMessage());
   }
 }
 
@@ -246,7 +252,7 @@ async function requestWhole(
  * Slices are requested in order at {@link DEFAULT_CHUNK_SIZE} (or the caller's
  * size), validated against their `Content-Range`, and concatenated into one
  * `Blob`. Progress is reported throughout; failures surface as
- * {@link MediaTransferError} with Catalan copy, never a raw network error.
+ * {@link MediaTransferError} with localized copy, never a raw network error.
  */
 export async function fetchMediaInChunks(
   options: ChunkedFetchOptions,
@@ -259,7 +265,7 @@ export async function fetchMediaInChunks(
     onProgress,
   } = options;
 
-  if (!url) throw new MediaTransferError(TRANSFER_PREPARE_FAILED_MESSAGE);
+  if (!url) throw new MediaTransferError(transferPrepareFailedMessage());
 
   const expected = normalizeTotal(totalBytes);
   const startedAt = Date.now();
@@ -277,9 +283,9 @@ export async function fetchMediaInChunks(
   };
 
   const finish = (blob: Blob): Blob => {
-    if (blob.size === 0) throw new MediaTransferError(TRANSFER_EMPTY_MESSAGE);
+    if (blob.size === 0) throw new MediaTransferError(transferEmptyMessage());
     if (expected !== null && blob.size !== expected) {
-      throw new MediaTransferError(TRANSFER_INCOMPLETE_MESSAGE);
+      throw new MediaTransferError(transferIncompleteMessage());
     }
     received = blob.size;
     total = expected ?? blob.size;
@@ -292,7 +298,7 @@ export async function fetchMediaInChunks(
     response: Response,
     fallbackTotal: number | null,
   ): Promise<Blob> => {
-    if (!response.ok) throw new MediaTransferError(TRANSFER_FAILED_MESSAGE);
+    if (!response.ok) throw new MediaTransferError(transferFailedMessage());
 
     const headerLength = Number(response.headers.get("content-length") ?? "");
     const declared =
@@ -343,7 +349,7 @@ export async function fetchMediaInChunks(
       range.start === offset &&
       range.end === end &&
       (range.total === null || range.total === expected);
-    if (!matches) throw new MediaTransferError(TRANSFER_INCOMPLETE_MESSAGE);
+    if (!matches) throw new MediaTransferError(transferIncompleteMessage());
 
     if (!mime) mime = response.headers.get("content-type") || "";
 
@@ -357,7 +363,7 @@ export async function fetchMediaInChunks(
       // Leave the running total honest if a short slice is rejected.
       received = before;
       publish();
-      throw new MediaTransferError(TRANSFER_INCOMPLETE_MESSAGE);
+      throw new MediaTransferError(transferIncompleteMessage());
     }
 
     parts.push(bytes);

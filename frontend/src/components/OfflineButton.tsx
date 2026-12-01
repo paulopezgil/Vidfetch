@@ -1,11 +1,12 @@
+import { useI18n } from "../i18n";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
 import Spinner from "./Spinner";
 import { useToast } from "./Toast";
 import { getTransfer, useTransfer } from "../downloads/transfers";
 import {
-  QUOTA_EXCEEDED_MESSAGE,
   offlineMediaError,
+  quotaExceededMessage,
   saveOfflineMedia,
   useOfflineMedia,
 } from "../offline/media";
@@ -49,12 +50,14 @@ export default function OfflineButton({
   const status = useOfflineMedia();
   const transfer = useTransfer(assetId, "offline");
   const toast = useToast();
+  const { t } = useI18n();
 
   if (!assetId) return null;
 
   const saved = status.saved.has(assetId);
   const saving = status.saving.has(assetId);
-  const action = kind === "video" ? "veure" : "escoltar";
+  const action =
+    kind === "video" ? t("offline.actionWatch") : t("offline.actionListen");
 
   // Real per-file progress from the shared transfer queue, when known.
   const percent =
@@ -74,14 +77,14 @@ export default function OfflineButton({
     if (getTransfer(assetId, "offline")?.status === "cancelled") return;
 
     const quotaMessage = offlineMediaError(assetId);
-    if (quotaMessage === QUOTA_EXCEEDED_MESSAGE) {
+    if (quotaMessage === quotaExceededMessage()) {
       toast(quotaMessage, "error");
       return;
     }
     toast(
       title
-        ? `No s’ha pogut desar «${title}» per a ${action} sense connexió.`
-        : `No s’ha pogut desar el fitxer per a ${action} sense connexió.`,
+        ? t("offline.saveFailedTitle", { title, action })
+        : t("offline.saveFailedGeneric", { action }),
       "error",
     );
   }
@@ -90,8 +93,8 @@ export default function OfflineButton({
     return (
       <span
         role="img"
-        aria-label="Disponible sense connexió"
-        title="Disponible sense connexió"
+        aria-label={t("offline.available")}
+        title={t("offline.available")}
         className={`inline-flex shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container ${sizeClasses[size]} ${className}`}
       >
         <Icon name="check_circle" filled className="text-[20px]" />
@@ -102,8 +105,8 @@ export default function OfflineButton({
   if (saving) {
     const label =
       percent !== null
-        ? `S’està enviant el fitxer en lots… ${percent} %`
-        : `S’està desant per a ${action} sense connexió`;
+        ? t("offline.savingProgress", { percent })
+        : t("offline.savingAction", { action });
 
     return (
       <span
@@ -129,8 +132,8 @@ export default function OfflineButton({
       variant="tonal"
       size={size}
       className={className}
-      label={`Desa per a ${action} sense connexió`}
-      title={`Desa per a ${action} sense connexió`}
+      label={t("offline.saveAction", { action })}
+      title={t("offline.saveAction", { action })}
       onClick={() => void handleSave()}
     >
       <Icon name="cloud_download" className="text-[20px]" />

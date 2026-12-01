@@ -8,6 +8,7 @@ import TrackEditDialog from "./TrackEditDialog";
 import { useToast } from "./Toast";
 import PlayerSlider, { formatClock } from "./PlayerSlider";
 import { usePlayer } from "../player/PlayerProvider";
+import { useI18n } from "../i18n";
 
 interface NowPlayingPanelProps {
   /** Whether the full-screen player is open. */
@@ -47,6 +48,7 @@ export default function NowPlayingPanel({
   } = usePlayer();
 
   const toast = useToast();
+  const { t } = useI18n();
   const [editing, setEditing] = useState<Track | null>(null);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -64,9 +66,9 @@ export default function NowPlayingPanel({
     (track: Track) => {
       // Refresh the title/artist/album/cover here without reloading the audio.
       updateTrack(track);
-      toast("Cançó actualitzada", "success");
+      toast(t("library.trackUpdated"), "success");
     },
-    [toast, updateTrack],
+    [t, toast, updateTrack],
   );
 
   // Modal focus management: focus the minimize control on open, close on
@@ -122,23 +124,27 @@ export default function NowPlayingPanel({
   if (!current) return null;
 
   const cover = current.cover_url ?? artworkUrl;
-  const artist = current.artist?.trim() || "Artista desconegut";
+  const artist = current.artist?.trim() || t("player.unknownArtist");
   const album = current.album?.trim();
   const seekable = duration > 0;
   const hasNext = index < queue.length - 1;
-  const timeText = `${formatClock(position)} de ${formatClock(
-    seekable ? duration : 0,
-  )}`;
+  const timeText = t("player.positionOf", {
+    position: formatClock(position),
+    duration: formatClock(seekable ? duration : 0),
+  });
 
   const transportControls = (
     <>
-      <IconButton label="Cançó anterior" onClick={previous}>
-        <Icon name="skip_previous" className="text-[24px]" />
+      <IconButton label={t("player.previous")} onClick={previous}>
+        <Icon
+          name="skip_previous"
+          className="text-[24px] rtl:-scale-x-100"
+        />
       </IconButton>
       <IconButton
         variant="filled"
         size="md"
-        label={isPlaying ? "Pausa" : "Reprodueix"}
+        label={isPlaying ? t("common.pause") : t("common.play")}
         onClick={togglePlay}
       >
         <Icon
@@ -147,19 +153,26 @@ export default function NowPlayingPanel({
           className="text-[26px]"
         />
       </IconButton>
-      <IconButton label="Cançó següent" onClick={next} disabled={!hasNext}>
-        <Icon name="skip_next" className="text-[24px]" />
+      <IconButton
+        label={t("player.next")}
+        onClick={next}
+        disabled={!hasNext}
+      >
+        <Icon
+          name="skip_next"
+          className="text-[24px] rtl:-scale-x-100"
+        />
       </IconButton>
     </>
   );
 
   const seekRow = (
     <>
-      <span className="w-12 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+      <span className="w-12 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
         {formatClock(position)}
       </span>
       <PlayerSlider
-        label="Posició de reproducció"
+        label={t("player.seek")}
         value={position}
         max={seekable ? duration : 0}
         disabled={!seekable}
@@ -178,7 +191,7 @@ export default function NowPlayingPanel({
       id="now-playing-panel"
       role={expanded ? "dialog" : undefined}
       aria-modal={expanded ? true : undefined}
-      aria-label="Ara sonant"
+      aria-label={t("nowPlaying.aria")}
       aria-hidden={!expanded}
       className={
         expanded
@@ -189,7 +202,7 @@ export default function NowPlayingPanel({
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-4 py-3 sm:px-6">
         <div className="min-w-0">
           <p className="text-label-medium text-on-surface-variant">
-            Ara sonant
+            {t("nowPlaying.aria")}
           </p>
           <p className="truncate text-title-medium text-on-surface">
             {current.title}
@@ -197,11 +210,11 @@ export default function NowPlayingPanel({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Menu
-            label="Més accions"
+            label={t("common.moreActions")}
             actions={[
               {
                 id: "edit",
-                label: "Edita els detalls",
+                label: t("common.editDetails"),
                 icon: "edit",
                 onSelect: () => setEditing(current),
               },
@@ -209,8 +222,8 @@ export default function NowPlayingPanel({
           />
           <IconButton
             buttonRef={minimizeRef}
-            label="Minimitza el reproductor"
-            title="Minimitza el reproductor"
+            label={t("player.minimize")}
+            title={t("player.minimize")}
             onClick={onToggle}
           >
             <Icon name="expand_more" className="text-[24px]" />

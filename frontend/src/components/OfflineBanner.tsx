@@ -5,6 +5,7 @@ import Button from "./Button";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
 import Spinner from "./Spinner";
+import { useI18n } from "../i18n";
 
 /**
  * Subtle Material 3 banner under the top app bar.
@@ -15,6 +16,7 @@ import Spinner from "./Spinner";
  */
 export default function OfflineBanner() {
   const status = useOfflineStatus();
+  const { t } = useI18n();
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,9 +42,10 @@ export default function OfflineBanner() {
     if (!status.online) setDismissed(null);
   }, [status.online]);
 
-  const pendingLabel = `${status.pending} ${
-    status.pending === 1 ? "canvi pendent" : "canvis pendents"
-  }`;
+  const pendingLabel = t(
+    status.pending === 1 ? "offline.pendingOne" : "offline.pendingMany",
+    { count: status.pending },
+  );
   const signature = `${status.online}|${status.pending}|${status.syncing}`;
 
   const visible = !status.online || status.pending > 0 || status.syncing;
@@ -50,11 +53,11 @@ export default function OfflineBanner() {
   if (status.online && dismissed === signature) return null;
 
   const message = status.syncing
-    ? "S’està sincronitzant…"
+    ? t("offline.syncing")
     : !status.online
       ? status.usingCache
-        ? "Sense connexió · dades desades"
-        : "Sense connexió"
+        ? t("offline.offlineCached")
+        : t("offline.offline")
       : pendingLabel;
 
   return (
@@ -89,15 +92,15 @@ export default function OfflineBanner() {
           className="shrink-0"
         >
           <Icon name="sync" className="text-[18px]" />
-          {status.pending > 0 ? "Sincronitza" : "Torna-ho a provar"}
+          {status.pending > 0 ? t("offline.sync") : t("common.retry")}
         </Button>
       )}
 
       {status.online && !status.syncing ? (
         <IconButton
-          label="Amaga l’avís"
+          label={t("offline.dismiss")}
           size="sm"
-          className="-mr-2"
+          className="-me-2"
           onClick={() => setDismissed(signature)}
         >
           <Icon name="close" className="text-[18px]" />

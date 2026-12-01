@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n";
+
 interface ProgressBarProps {
   value: number;
   status?: string;
@@ -11,8 +13,10 @@ export default function ProgressBar({
   value,
   status,
   indeterminate = false,
-  label = "Progrés",
+  label,
 }: ProgressBarProps) {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("progress.label");
   const color =
     status === "failed"
       ? "bg-error"
@@ -25,11 +29,11 @@ export default function ProgressBar({
       <div
         className="h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
         role="progressbar"
-        aria-label={label}
-        aria-valuetext="En curs"
+        aria-label={resolvedLabel}
+        aria-valuetext={t("progress.inProgress")}
       >
         <div className="h-full w-2/5 animate-[m3-indeterminate_1.6s_cubic-bezier(0.65,0,0.35,1)_infinite] rounded-full bg-primary" />
-        <style>{`@keyframes m3-indeterminate{0%{margin-left:-45%}60%{margin-left:100%}100%{margin-left:100%}}`}</style>
+        <style>{`@keyframes m3-indeterminate{0%{margin-inline-start:-45%}60%{margin-inline-start:100%}100%{margin-inline-start:100%}}`}</style>
       </div>
     );
   }
@@ -39,7 +43,7 @@ export default function ProgressBar({
     <div
       className="h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
       role="progressbar"
-      aria-label={label}
+      aria-label={resolvedLabel}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(width)}

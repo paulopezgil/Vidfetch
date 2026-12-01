@@ -18,6 +18,7 @@ import {
 } from "./db";
 import { cacheImageUrl } from "./images";
 import { requestPersistentStorageOnce } from "./storage";
+import { translate } from "../i18n";
 
 /**
  * Local media cache.
@@ -35,18 +36,22 @@ export const MEDIA_CACHE_NAME = "vidfetch-media-v1";
 /** Synthetic Cache Storage path, one entry per asset. */
 export const MEDIA_KEY_PREFIX = "/__vidfetch_offline__/media/";
 
-const STORAGE_UNAVAILABLE =
-  "Aquest navegador no permet desar mitjans per a escoltar sense connexió.";
+function storageUnavailableMessage(): string {
+  return translate("offline.storageUnavailable");
+}
 
-const SAVE_FAILED = "No s’ha pogut desar el fitxer per a escoltar sense connexió.";
+function saveFailedMessage(): string {
+  return translate("offline.saveFailed");
+}
 
 /**
  * Shown when the browser refuses a media copy for lack of space.
  *
  * The cloud copy stays untouched: only the local transfer is abandoned.
  */
-export const QUOTA_EXCEEDED_MESSAGE =
-  "No hi ha prou espai al dispositiu per desar aquesta cançó sense connexió.";
+export function quotaExceededMessage(): string {
+  return translate("offline.quotaExceeded");
+}
 
 /** Normalize the different quota error shapes across browsers. */
 function isQuotaError(error: unknown): boolean {
@@ -355,7 +360,7 @@ async function storeOfflineCopy(
     const stored = await putMediaEntry(entry);
     if (!stored) {
       // Keep the two stores consistent: no metadata means no copy.
-      throw new TransferSinkError(STORAGE_UNAVAILABLE);
+      throw new TransferSinkError(storageUnavailableMessage());
     }
 
     adoptEntry(entry);
@@ -370,10 +375,10 @@ async function storeOfflineCopy(
     }
     const message =
       quota
-        ? QUOTA_EXCEEDED_MESSAGE
+        ? quotaExceededMessage()
         : error instanceof TransferSinkError
           ? error.message
-          : SAVE_FAILED;
+          : saveFailedMessage();
     recordError(assetId, message);
     throw new TransferSinkError(message);
   }
@@ -411,7 +416,7 @@ export function saveOfflineMedia(
 
   const promise = (async (): Promise<boolean> => {
     if (!storageAvailable()) {
-      recordError(assetId, STORAGE_UNAVAILABLE);
+      recordError(assetId, storageUnavailableMessage());
       return false;
     }
     // index may still be loading; never download a copy we already hold.
@@ -423,7 +428,7 @@ export function saveOfflineMedia(
 
     const handle = enqueueTransfer({
       assetId,
-      title: meta.title ?? "Fitxer",
+      title: meta.title ?? translate("transfers.defaultTitle"),
       destination: "offline",
       kind: meta.kind ?? "audio",
       extension: meta.extension ?? null,
@@ -432,7 +437,7 @@ export function saveOfflineMedia(
     if (result.ok) return true;
     if (!result.cancelled) {
       const transferError = getTransfer(assetId, "offline")?.error;
-      recordError(assetId, transferError ?? SAVE_FAILED);
+      recordError(assetId, transferError ?? saveFailedMessage());
     }
     return false;
   })();

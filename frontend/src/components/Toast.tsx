@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import Icon from "./Icon";
+import { useI18n } from "../i18n";
 
 type ToastType = "success" | "error" | "info";
 
@@ -31,6 +32,7 @@ const icons: Record<ToastType, string> = {
 
 /** Material 3 snackbar host. */
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const push = useCallback<Push>((message, type = "info") => {
@@ -47,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-0"
         role="region"
-        aria-label="Notificacions"
+        aria-label={t("common.notifications")}
         aria-live="polite"
       >
         {toasts.map((t) => (

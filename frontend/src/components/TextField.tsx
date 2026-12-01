@@ -39,20 +39,20 @@ export default function TextField({
           aria-invalid={error || undefined}
           aria-describedby={helperId}
           className={`peer min-h-14 w-full bg-transparent px-4 pb-1 pt-5 text-body-large text-on-surface outline-none placeholder:text-transparent disabled:pointer-events-none disabled:opacity-[0.38] ${
-            endAdornment ? "pr-14" : ""
+            endAdornment ? "pe-14" : ""
           }`}
           {...rest}
         />
         <label
           htmlFor={id}
-          className={`pointer-events-none absolute left-4 top-1.5 text-body-small transition-all duration-150 peer-placeholder-shown:top-4 peer-placeholder-shown:text-body-large peer-focus:top-1.5 peer-focus:text-body-small ${
+          className={`pointer-events-none absolute start-4 top-1.5 text-body-small transition-all duration-150 peer-placeholder-shown:top-4 peer-placeholder-shown:text-body-large peer-focus:top-1.5 peer-focus:text-body-small ${
             error ? "text-error" : "text-on-surface-variant"
           }`}
         >
           {label}
         </label>
         {endAdornment ? (
-          <div className="absolute right-1.5 top-1/2 -translate-y-1/2">
+          <div className="absolute end-1.5 top-1/2 -translate-y-1/2">
             {endAdornment}
           </div>
         ) : null}

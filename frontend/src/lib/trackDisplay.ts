@@ -1,4 +1,5 @@
 import type { Track } from "../types/v2";
+import { intlLocale, translate } from "../i18n";
 import { formatFromSelector, isAudioFormat } from "./formats";
 
 /** Media kind derived from the stored format intent and output extension. */
@@ -58,9 +59,9 @@ function localDayLabel(date: Date): string {
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   const key = localDayKey(date);
-  if (key === localDayKey(now)) return "Avui";
-  if (key === localDayKey(yesterday)) return "Ahir";
-  return date.toLocaleDateString("ca-ES", {
+  if (key === localDayKey(now)) return translate("dates.today");
+  if (key === localDayKey(yesterday)) return translate("dates.yesterday");
+  return date.toLocaleDateString(intlLocale(), {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -90,7 +91,7 @@ export function groupTracksByDay(items: Track[]): TrackDay[] {
     } else {
       groups.set(key, {
         key,
-        label: valid ? localDayLabel(date) : "Sense data",
+        label: valid ? localDayLabel(date) : translate("dates.noDate"),
         items: [item],
       });
     }

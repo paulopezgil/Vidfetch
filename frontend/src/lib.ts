@@ -1,3 +1,5 @@
+import { intlLocale, type MessageKey } from "./i18n";
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -29,7 +31,7 @@ export function formatDate(iso: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("ca-ES", { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString(intlLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatSpeed(bytesPerSec: number): string {
@@ -37,20 +39,21 @@ export function formatSpeed(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`;
 }
 
-export const STATUS_LABELS: Record<string, string> = {
-  queued: "En cua",
-  resolving: "Resolent",
-  "fetching information": "Obtenint informació",
-  downloading: "Preparant",
-  processing: "Processant",
-  ready: "A punt",
-  partial: "Parcial",
-  completed: "Completat",
-  failed: "Fallit",
-  cancelled: "Cancel·lat",
-  pending: "No descarregat",
-  downloaded: "Descarregat",
-  missing: "Fitxer no trobat",
+/** Status keys resolved against the active locale by the UI. */
+export const STATUS_LABELS: Record<string, MessageKey> = {
+  queued: "status.queued",
+  resolving: "status.resolving",
+  "fetching information": "status.fetchingInformation",
+  downloading: "status.downloading",
+  processing: "status.processing",
+  ready: "status.ready",
+  partial: "status.partial",
+  completed: "status.completed",
+  failed: "status.failed",
+  cancelled: "status.cancelled",
+  pending: "status.pending",
+  downloaded: "status.downloaded",
+  missing: "status.missing",
 };
 
 export function isTerminal(status: string): boolean {

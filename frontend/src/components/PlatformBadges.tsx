@@ -58,7 +58,7 @@ export default function PlatformBadges({ className = "" }: PlatformBadgesProps) 
       {PLATFORMS.map((platform) => (
         <li
           key={platform.id}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-container-high py-1 pl-2.5 pr-3 text-label-large text-on-surface-variant"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-container-high py-1 ps-2.5 pe-3 text-label-large text-on-surface-variant"
         >
           <svg
             viewBox="0 0 24 24"
