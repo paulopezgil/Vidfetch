@@ -24,7 +24,7 @@ export default function InfoPreview({
   submitting,
   onDownload,
 }: InfoPreviewProps) {
-  const [format, setFormat] = useState<FormatName>("best");
+  const [format, setFormat] = useState<FormatName>("normal");
   const [embedSubs, setEmbedSubs] = useState(false);
 
   const isPlaylist = info.type === "playlist";
@@ -77,12 +77,7 @@ export default function InfoPreview({
             <p className="mb-2 text-label-large text-on-surface-variant">
               Format
             </p>
-            <FormatMenu
-              value={format}
-              onChange={setFormat}
-              isPlaylist={isPlaylist}
-              availableHeights={info.formats?.heights ?? []}
-            />
+            <FormatMenu value={format} onChange={setFormat} />
           </div>
 
           <div className="mt-5">
