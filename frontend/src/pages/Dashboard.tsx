@@ -4,6 +4,7 @@ import type { DownloadJob, MediaInfo } from "../types/v2";
 import { getInfo } from "../lib/api";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
+import PlatformBadges from "../components/PlatformBadges";
 import JobCard from "../components/JobCard";
 import EmptyState from "../components/EmptyState";
 import Spinner from "../components/Spinner";
@@ -158,6 +159,17 @@ export default function Dashboard() {
       ) : null}
 
       <TransferPanel />
+
+      <section aria-labelledby="platforms-heading" className="space-y-2">
+        <h2 id="platforms-heading" className="text-title-medium text-on-surface">
+          Plataformes compatibles
+        </h2>
+        <PlatformBadges />
+        <p className="text-body-small text-on-surface-variant">
+          Enganxa un enllaç de qualsevol d’aquestes plataformes, o de qualsevol
+          altre lloc compatible amb yt-dlp, per començar.
+        </p>
+      </section>
 
       <section className="space-y-3">
         <h2 className="text-title-medium text-on-surface">
