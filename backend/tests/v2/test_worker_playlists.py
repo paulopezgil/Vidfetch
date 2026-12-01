@@ -244,6 +244,11 @@ def playlist_info(entries, *, thumbnail=None):
                 "channel": entry.get("channel") or "",
                 "duration": entry.get("duration_seconds"),
                 "thumbnail": entry.get("thumbnail"),
+                **{
+                    key: entry[key]
+                    for key in ("track", "artist", "album")
+                    if entry.get(key)
+                },
             }
             for entry in entries
         ],
@@ -503,6 +508,84 @@ def test_playlist_item_jobs_use_each_entry_channel_as_artist(tmp_path):
         "Second artist",
     ]
     assert [job["album"] for job in jobs.item_jobs] == ["List", "List"]
+
+
+def test_playlist_ready_item_uses_download_music_metadata(tmp_path):
+    entries = _entries(2)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+
+    def download(
+        url,
+        fmt,
+        embed_subs,
+        workdir,
+        progress_cb,
+        cancel,
+        settings,
+        album="",
+        cover=None,
+    ):
+        position = url.rsplit("/v", 1)[-1]
+        path = Path(workdir) / "video.mp4"
+        path.write_bytes(b"music-bytes")
+        return {
+            "id": f"vid{position}",
+            "title": f"Song {position}",
+            "artist": "Band",
+            # The first item has no album tag; the playlist name is the
+            # fallback. The second item keeps its real album.
+            "album": "Record" if position == "2" else "",
+            "filepath": str(path),
+            "thumbnail": None,
+            "ext": "mp4",
+            "canonical_id": f"youtube:vid{position}",
+            "extractor_key": "youtube",
+        }
+
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries),
+        download=download,
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    assert [job["status"] for job in jobs.item_jobs] == ["ready", "ready"]
+    assert [job["title"] for job in jobs.item_jobs] == ["Song 1", "Song 2"]
+    assert [job["artist"] for job in jobs.item_jobs] == ["Band", "Band"]
+    assert [job["album"] for job in jobs.item_jobs] == ["List", "Record"]
+
+
+def test_playlist_cache_hit_prefers_flat_music_metadata(tmp_path):
+    entries = _entries(1)
+    entries[0].update(
+        {
+            "track": "Flat Song",
+            "artist": "Flat Artist - Topic",
+            "album": "Flat Record",
+        }
+    )
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets(ready_canonicals={"youtube:vid1"})
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries),
+        download=_writing_download(),
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    assert ytdlp.download_video.calls == []
+    assert len(jobs.item_jobs) == 1
+    item_job = jobs.item_jobs[0]
+    assert item_job["title"] == "Flat Song"
+    assert item_job["artist"] == "Flat Artist"
+    assert item_job["album"] == "Flat Record"
 
 
 def test_playlist_rerun_updates_the_linked_item_job(tmp_path):

@@ -241,6 +241,77 @@ def test_claimed_download_finalizes_file_asset_and_job(tmp_path):
     assert assets.failed == []
 
 
+def test_audio_job_persists_clean_music_metadata_and_claim_title(tmp_path):
+    info = {
+        **INFO,
+        "title": "Song Name (Official Video)",
+        "track": " Song  Name ",
+        "artist": "Band - Topic",
+        "album": "Record",
+        "channel": "Band - Topic",
+    }
+    job = job_row(format_selector="mp3")
+    jobs = RecordingJobs([job])
+    asset = asset_row(status="processing")
+    assets = RecordingAssets(
+        assets_service.AssetClaim(asset=asset, claimed=True)
+    )
+    worker = _worker(
+        tmp_path,
+        jobs,
+        assets,
+        _fake_ytdlp(
+            info=lambda url, settings: dict(info),
+            download=_writing_download(),
+        ),
+    )
+
+    run(worker.process_job(job))
+
+    row = jobs.rows[str(job["id"])]
+    assert row["status"] == "ready"
+    assert row["title"] == "Song Name"
+    assert row["artist"] == "Band"
+    assert row["album"] == "Record"
+    # The music title also names the cached asset.
+    assert assets.claim_kwargs["title"] == "Song Name"
+
+
+def test_video_job_keeps_raw_title_channel_and_empty_album(tmp_path):
+    info = {
+        **INFO,
+        "title": "Official Video",
+        "track": "Song",
+        "artist": "Band - Topic",
+        "album": "Record",
+        "channel": "Channel - Topic",
+    }
+    job = job_row(format_selector="best")
+    jobs = RecordingJobs([job])
+    asset = asset_row(status="processing")
+    assets = RecordingAssets(
+        assets_service.AssetClaim(asset=asset, claimed=True)
+    )
+    worker = _worker(
+        tmp_path,
+        jobs,
+        assets,
+        _fake_ytdlp(
+            info=lambda url, settings: dict(info),
+            download=_writing_download(),
+        ),
+    )
+
+    run(worker.process_job(job))
+
+    row = jobs.rows[str(job["id"])]
+    assert row["status"] == "ready"
+    assert row["title"] == "Official Video"
+    assert row["artist"] == "Channel - Topic"
+    assert row["album"] == ""
+    assert assets.claim_kwargs["title"] == "Official Video"
+
+
 def test_progress_is_persisted_at_most_once_per_interval(tmp_path):
     job = job_row()
     jobs = RecordingJobs([job])

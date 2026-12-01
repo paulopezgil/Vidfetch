@@ -402,6 +402,64 @@ def _canonical(extractor_key: str, media_id: str) -> str:
     return f"{key}:{identifier}"
 
 
+def _clean_text(value: Any) -> str:
+    """Return ``value`` as a trimmed, whitespace-collapsed string."""
+    if value is None:
+        return ""
+    return " ".join(str(value).split())
+
+
+def _first_non_empty(info: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        text = _clean_text(info.get(key))
+        if text:
+            return text
+    return ""
+
+
+_TOPIC_SUFFIX = re.compile(r"\s*-\s*topic\s*$", re.IGNORECASE)
+_VEVO_SUFFIX = re.compile(r"\s*vevo\s*$", re.IGNORECASE)
+
+
+def _clean_artist(value: str) -> str:
+    """Drop YouTube's ``- Topic``/``VEVO`` suffixes from an artist name."""
+    text = _clean_text(value)
+    if not text:
+        return ""
+    text = _TOPIC_SUFFIX.sub("", text).strip()
+    without_vevo = _VEVO_SUFFIX.sub("", text).strip()
+    if without_vevo:
+        text = without_vevo
+    return " ".join(text.split())
+
+
+def music_metadata(
+    info: dict[str, Any],
+    *,
+    fallback_artist: str = "",
+    fallback_album: str = "",
+) -> dict[str, str]:
+    """Return clean ``title``/``artist``/``album`` strings for one item.
+
+    Music sources expose ``track``/``artist``/``album``; plain video sources
+    only carry ``title``/``channel``. The three values stay separate (the UI
+    renders the song, artist and album itself) and every result is a trimmed,
+    whitespace-collapsed string. The input mapping is never modified.
+    """
+    title = _first_non_empty(info, ("track", "title")) or "download"
+    artist_raw = _first_non_empty(
+        info, ("artist", "creator", "uploader", "channel")
+    )
+    if not artist_raw:
+        artist_raw = _clean_text(fallback_artist)
+    album = _first_non_empty(info, ("album",)) or _clean_text(fallback_album)
+    return {
+        "title": title,
+        "artist": _clean_artist(artist_raw),
+        "album": album,
+    }
+
+
 def _is_playlist(info: dict[str, Any]) -> bool:
     if info.get("_type") == "playlist":
         return True
@@ -422,19 +480,25 @@ def _normalise_info(info: dict[str, Any], settings: Settings) -> dict[str, Any]:
         for entry in raw_entries[:limit]:
             entry_id = str(entry.get("id") or "")
             entry_key = _extractor_key(entry, extractor_key)
-            entries.append(
-                {
-                    "id": entry_id or None,
-                    "title": entry.get("title") or "",
-                    "url": entry.get("url") or entry.get("webpage_url"),
-                    "channel": (
-                        entry.get("uploader") or entry.get("channel") or ""
-                    ),
-                    "duration": entry.get("duration"),
-                    "thumbnail": _pick_thumbnail(entry),
-                    "canonical_id": _canonical(entry_key, entry_id),
-                }
-            )
+            normalised_entry: dict[str, Any] = {
+                "id": entry_id or None,
+                "title": entry.get("title") or "",
+                "url": entry.get("url") or entry.get("webpage_url"),
+                "channel": (
+                    entry.get("uploader") or entry.get("channel") or ""
+                ),
+                "duration": entry.get("duration"),
+                "thumbnail": _pick_thumbnail(entry),
+                "canonical_id": _canonical(entry_key, entry_id),
+            }
+            # Flat playlist entries can already carry music metadata; keep it
+            # so the worker can prefer the real song fields over the video
+            # title. Omitted when absent to keep the preview shape unchanged.
+            for music_key in ("track", "artist", "album"):
+                music_value = _clean_text(entry.get(music_key))
+                if music_value:
+                    normalised_entry[music_key] = music_value
+            entries.append(normalised_entry)
         return {
             "type": "playlist",
             "id": media_id or None,
@@ -462,6 +526,13 @@ def _normalise_info(info: dict[str, Any], settings: Settings) -> dict[str, Any]:
         "thumbnail": _pick_thumbnail(info),
         "webpage_url": info.get("webpage_url") or info.get("original_url"),
         "channel": info.get("uploader") or info.get("channel"),
+        # Music metadata is preserved as-is for the worker. The public
+        # ``InfoOut`` schema ignores these extras.
+        "track": _clean_text(info.get("track")),
+        "artist": _clean_text(info.get("artist")),
+        "creator": _clean_text(info.get("creator")),
+        "album": _clean_text(info.get("album")),
+        "uploader": _clean_text(info.get("uploader")),
         "formats": _summarise_formats(info.get("formats")),
         "entries": None,
         "item_count": 1,
@@ -631,9 +702,12 @@ def download_video(
 ) -> dict[str, Any]:
     """Download one video into ``workdir`` and return result metadata.
 
-    Returns ``id``, ``title``, ``canonical_id``, ``extractor_key``,
-    ``filepath``, ``thumbnail``, and ``ext``. The file is left in ``workdir``;
-    the worker finalizes it into the asset directory.
+    Returns ``id``, ``title``, ``artist``, ``album``, ``canonical_id``,
+    ``extractor_key``, ``filepath``, ``thumbnail``, and ``ext``. ``title``,
+    ``artist`` and ``album`` are the cleaned music metadata (see
+    :func:`music_metadata`), so a video without music tags simply reports its
+    own title and channel. The file is left in ``workdir``; the worker
+    finalizes it into the asset directory.
 
     ``fmt="mp3"`` is the single music profile new clients send: best audio
     converted to MP3 320 kbps (plus optional album/cover metadata). Music must
@@ -770,9 +844,15 @@ def download_video(
         # The native fallback yields ``.webm``/``.m4a``/... and is left alone.
         _embed_cover_art(Path(filepath), cover, album)
 
+    metadata = music_metadata(
+        info,
+        fallback_artist=str(info.get("channel") or info.get("uploader") or ""),
+    )
     return {
         "id": info.get("id"),
-        "title": info.get("title") or "download",
+        "title": metadata["title"],
+        "artist": metadata["artist"],
+        "album": metadata["album"],
         "canonical_id": _canonical(_extractor_key(info), str(info.get("id") or "")),
         "extractor_key": _extractor_key(info),
         "filepath": filepath,
