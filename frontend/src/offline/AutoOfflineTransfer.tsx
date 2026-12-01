@@ -54,7 +54,7 @@ export default function AutoOfflineTransfer() {
       if (handledRef.current.has(assetId)) continue;
 
       handledRef.current.add(assetId);
-      void saveOfflineMedia(assetId).then((copied) => {
+      void saveOfflineMedia(assetId, { title: job.title, kind: "audio" }).then((copied) => {
         if (copied) return;
         const quotaMessage = offlineMediaError(assetId);
         toast(

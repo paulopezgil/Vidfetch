@@ -9,12 +9,11 @@ import type {
 } from "../types/v2";
 import { formatDuration } from "../lib";
 import { formatFromSelector, isAudioFormat } from "../lib/formats";
+import { extensionOf } from "../lib/trackDisplay";
 import {
   deletePlaylist,
   downloadPlaylistZip,
   getPlaylist,
-  triggerDownload,
-  withDownloadFlag,
 } from "../lib/api";
 import Button from "../components/Button";
 import Thumbnail from "../components/Thumbnail";
@@ -33,6 +32,8 @@ import OfflineButton from "../components/OfflineButton";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
+import { startDeviceTransfer } from "../downloads/transfers";
+import TransferProgressInline from "../components/TransferProgressInline";
 import { useMediaToken } from "../lib/useMediaToken";
 import { isOffline } from "../offline/status";
 import { usePlayer } from "../player/PlayerProvider";
@@ -529,6 +530,8 @@ function ItemRow({
 
   async function handleFileDownload() {
     if (downloadingFile) return;
+    const assetId = item.asset_id;
+    if (!assetId) return;
     setDownloadingFile(true);
     try {
       const fresh = await refreshToken();
@@ -536,7 +539,12 @@ function ItemRow({
         toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
         return;
       }
-      triggerDownload(withDownloadFlag(fresh.url));
+      startDeviceTransfer({
+        assetId,
+        title: item.title,
+        extension: extensionOf(track),
+        kind: mediaType,
+      });
     } finally {
       setDownloadingFile(false);
     }
@@ -619,6 +627,9 @@ function ItemRow({
           />
         ) : null}
       </div>
+      {item.asset_id ? (
+        <TransferProgressInline assetId={item.asset_id} />
+      ) : null}
     </div>
   );
 }

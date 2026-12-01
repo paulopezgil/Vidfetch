@@ -132,7 +132,7 @@ const DOWNLOAD_STEPS: GuideStep[] = [
   {
     title: "Inicia la descàrrega",
     detail:
-      "El progrés de cada element es mostra a Inici. Pots seguir navegant per la resta de l’aplicació mentre la descàrrega continua.",
+      "El progrés de cada element es mostra a Inici. Pots seguir navegant per la resta de l’aplicació mentre la descàrrega continua. Quan el fitxer ja és al servidor, s’envia al dispositiu per lots i l’aplicació mostra una barra de progrés amb la velocitat de la transferència.",
   },
 ];
 

@@ -2,6 +2,7 @@ import Icon from "./Icon";
 import IconButton from "./IconButton";
 import Spinner from "./Spinner";
 import { useToast } from "./Toast";
+import { getTransfer, useTransfer } from "../downloads/transfers";
 import {
   QUOTA_EXCEEDED_MESSAGE,
   offlineMediaError,
@@ -46,6 +47,7 @@ export default function OfflineButton({
   className = "",
 }: OfflineButtonProps) {
   const status = useOfflineMedia();
+  const transfer = useTransfer(assetId, "offline");
   const toast = useToast();
 
   if (!assetId) return null;
@@ -54,11 +56,22 @@ export default function OfflineButton({
   const saving = status.saving.has(assetId);
   const action = kind === "video" ? "veure" : "escoltar";
 
+  // Real per-file progress from the shared transfer queue, when known.
+  const percent =
+    transfer &&
+    transfer.total !== null &&
+    transfer.total > 0 &&
+    (transfer.status === "downloading" || transfer.status === "queued")
+      ? Math.min(100, Math.round((transfer.received / transfer.total) * 100))
+      : null;
+
   async function handleSave() {
     if (!assetId || saving || saved) return;
 
-    const copied = await saveOfflineMedia(assetId);
+    const copied = await saveOfflineMedia(assetId, { title, kind });
     if (copied) return;
+    // A transfer the user cancelled from the dashboard is not a failure.
+    if (getTransfer(assetId, "offline")?.status === "cancelled") return;
 
     const quotaMessage = offlineMediaError(assetId);
     if (quotaMessage === QUOTA_EXCEEDED_MESSAGE) {
@@ -87,14 +100,26 @@ export default function OfflineButton({
   }
 
   if (saving) {
+    const label =
+      percent !== null
+        ? `S’està enviant el fitxer en lots… ${percent} %`
+        : `S’està desant per a ${action} sense connexió`;
+
     return (
       <span
         role="img"
-        aria-label={`S’està desant per a ${action} sense connexió`}
-        title={`S’està desant per a ${action} sense connexió`}
+        aria-label={label}
+        title={label}
         className={`inline-flex shrink-0 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container ${sizeClasses[size]} ${className}`}
       >
-        <Spinner className="text-[20px]" />
+        <span className="flex flex-col items-center justify-center">
+          <Spinner className={percent !== null ? "text-[15px]" : "text-[20px]"} />
+          {percent !== null ? (
+            <span className="text-[10px] leading-tight tabular-nums">
+              {percent} %
+            </span>
+          ) : null}
+        </span>
       </span>
     );
   }

@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import { ToastProvider } from "./components/Toast";
 import { DownloadsProvider } from "./downloads/DownloadsProvider";
+import { TransfersProvider } from "./downloads/TransfersProvider";
 import { PlayerProvider } from "./player/PlayerProvider";
 import PlayerBar from "./components/PlayerBar";
 import VideoSurface from "./components/VideoSurface";
@@ -63,29 +64,31 @@ function AppShell() {
         Salta al contingut
       </a>
       <DownloadsProvider>
-        <PlayerProvider>
-          <AutoOfflineTransfer />
-          <div className="flex h-full bg-surface text-on-surface">
-            <NavigationDrawer />
-            <NavigationRail />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <TopAppBar />
-              <OfflineBanner />
-              <main
-                id="main-content"
-                tabIndex={-1}
-                className="min-h-0 flex-1 overflow-y-auto focus:outline-none"
-              >
-                <Suspense fallback={<RouteFallback />}>
-                  <Outlet />
-                </Suspense>
-              </main>
-              <PlayerBar />
-              <VideoSurface />
-              <NavigationBar />
+        <TransfersProvider>
+          <PlayerProvider>
+            <AutoOfflineTransfer />
+            <div className="flex h-full bg-surface text-on-surface">
+              <NavigationDrawer />
+              <NavigationRail />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <TopAppBar />
+                <OfflineBanner />
+                <main
+                  id="main-content"
+                  tabIndex={-1}
+                  className="min-h-0 flex-1 overflow-y-auto focus:outline-none"
+                >
+                  <Suspense fallback={<RouteFallback />}>
+                    <Outlet />
+                  </Suspense>
+                </main>
+                <PlayerBar />
+                <VideoSurface />
+                <NavigationBar />
+              </div>
             </div>
-          </div>
-        </PlayerProvider>
+          </PlayerProvider>
+        </TransfersProvider>
       </DownloadsProvider>
     </>
   );

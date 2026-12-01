@@ -3,12 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Track } from "../types/v2";
 import { formatBytes, formatDate } from "../lib";
 import { formatLabel } from "../lib/formats";
-import {
-  listTracks,
-  removeFromLibrary,
-  triggerDownload,
-  withDownloadFlag,
-} from "../lib/api";
+import { listTracks, removeFromLibrary } from "../lib/api";
 import {
   extensionOf,
   groupTracksByDay,
@@ -31,6 +26,8 @@ import StatusChip from "../components/StatusChip";
 import OfflineButton from "../components/OfflineButton";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
+import { startDeviceTransfer } from "../downloads/transfers";
+import TransferProgressInline from "../components/TransferProgressInline";
 import { useMediaToken } from "../lib/useMediaToken";
 import { usePlayer } from "../player/PlayerProvider";
 
@@ -403,7 +400,12 @@ function FileRow({
         toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
         return;
       }
-      triggerDownload(withDownloadFlag(fresh.url));
+      startDeviceTransfer({
+        assetId: item.asset_id,
+        title: item.title,
+        extension: ext,
+        kind: mediaType,
+      });
     } finally {
       setDownloading(false);
     }
@@ -492,6 +494,7 @@ function FileRow({
           />
         </div>
       </div>
+      <TransferProgressInline assetId={item.asset_id} />
     </div>
   );
 }

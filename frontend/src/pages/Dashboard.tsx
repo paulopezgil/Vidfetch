@@ -7,6 +7,7 @@ import InfoPreview from "../components/InfoPreview";
 import JobCard from "../components/JobCard";
 import EmptyState from "../components/EmptyState";
 import Spinner from "../components/Spinner";
+import TransferPanel from "../components/TransferPanel";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
 
@@ -155,6 +156,8 @@ export default function Dashboard() {
           description="Enganxa una URL de vídeo o de llista de reproducció a dalt per revisar-ne els detalls abans de descarregar."
         />
       ) : null}
+
+      <TransferPanel />
 
       <section className="space-y-3">
         <h2 className="text-title-medium text-on-surface">
