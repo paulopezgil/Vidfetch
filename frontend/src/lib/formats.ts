@@ -53,6 +53,35 @@ export function isAudioFormat(format: DownloadFormat): boolean {
   return format === "audio" || format === "mp3";
 }
 
+/** Metadata an info preview needs to tell an audio-only source apart. */
+export interface SourceFormatHint {
+  type: "video" | "playlist";
+  formats?: { heights?: number[]; has_audio?: boolean };
+}
+
+/**
+ * A single media item that reports audio but no video heights is audio-only.
+ * Playlists are never audio-only: their entries are downloaded individually.
+ */
+export function isAudioOnlySource(info: SourceFormatHint): boolean {
+  return (
+    info.type !== "playlist" &&
+    (info.formats?.heights?.length ?? 0) === 0 &&
+    info.formats?.has_audio === true
+  );
+}
+
+/**
+ * Profile a preview submits. An audio-only source can only produce music, so
+ * it always uses the MP3 profile even if the state held a stale video level.
+ */
+export function resolveFormat(
+  audioOnly: boolean,
+  selected: DownloadFormat,
+): DownloadFormat {
+  return audioOnly ? "mp3" : selected;
+}
+
 /** True when a value is one of the profiles the backend accepts. */
 export function isDownloadFormat(value: string): value is DownloadFormat {
   return DOWNLOAD_FORMATS.has(value as DownloadFormat);
@@ -73,7 +102,10 @@ export function formatFromSelector(selector: string): DownloadFormat {
   if (intent === "min" || intent === "normal" || intent === "max") {
     return intent;
   }
-  if (intent === "audio" || intent === "mp3") return intent;
+  // `audio` was the old "best native audio" profile; music now has a single
+  // MP3 profile, so stored selectors read as it.
+  if (intent === "audio") return "mp3";
+  if (intent === "mp3") return intent;
   if (intent === "best") return "max";
 
   // Legacy stored heights (`720p`) and raw height caps (`height<=720`).
@@ -94,8 +126,9 @@ export function formatFromSelector(selector: string): DownloadFormat {
 /** Human label for a stored selector, used by jobs and library rows. */
 export function formatLabel(selector: string): string {
   const format = formatFromSelector(selector);
-  if (format === "audio") return "Àudio (millor)";
-  if (format === "mp3") return "MP3 320";
+  // Everything audio-only (including the legacy `audio` selector) is the
+  // single music profile the UI offers.
+  if (format === "mp3" || format === "audio") return "Música (MP3 320)";
   if (format === "min") return "Mínima";
   if (format === "normal") return "Normal · 720p";
   return "Màxima";

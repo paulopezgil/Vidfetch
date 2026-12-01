@@ -92,8 +92,11 @@ def _base_opts(settings: Settings) -> dict[str, Any]:
     }
 
 
-# Audio-only profiles keep the source stream/container; ``mp3`` additionally
-# runs the audio extractor. Video profiles cap the height of the video stream.
+# Music has exactly one profile: ``mp3`` (best audio, then FFmpegExtractAudio to
+# MP3 320 kbps). New clients only ever send ``mp3``; ``audio`` is kept so jobs
+# stored by older releases keep resolving to the untouched source stream, which
+# is also what ``mp3`` falls back to when audio conversion is impossible.
+# Video profiles cap the height of the video stream.
 AUDIO_FORMATS: tuple[str, ...] = ("audio", "mp3")
 VIDEO_HEIGHT_PROFILES: dict[str, int] = {
     "2160p": 2160,
@@ -561,6 +564,54 @@ def _format_unavailable(exc: Exception) -> bool:
     return any(marker in message for marker in _FORMAT_UNAVAILABLE_MARKERS)
 
 
+# Postprocessing happens after the media is already on disk, so these failures
+# must not be confused with the format-selection retry above. yt-dlp raises
+# ``PostProcessingError`` for a broken/missing ffmpeg toolchain, and the
+# ``YoutubeDL`` wrapper re-raises it as a ``DownloadError`` whose message starts
+# with ``Postprocessing: <reason>`` (``ffmpeg not found``, ``ffprobe and ffmpeg
+# not found``, ``audio conversion failed``, ...).
+_POSTPROCESSING_MARKERS: tuple[str, ...] = (
+    "postprocessing:",
+    "post-processing:",
+    "ffmpeg not found",
+    "ffprobe not found",
+    "ffprobe and ffmpeg not found",
+    "audio conversion failed",
+    "conversion failed",
+)
+
+
+def _is_postprocessing_failure(exc: Exception) -> bool:
+    """Whether a yt-dlp failure happened while postprocessing the media."""
+    if isinstance(exc, yt_dlp.utils.PostProcessingError):
+        return True
+    message = str(exc).lower()
+    return any(marker in message for marker in _POSTPROCESSING_MARKERS)
+
+
+def _native_audio_opts(opts: dict[str, Any]) -> dict[str, Any]:
+    """Return ``opts`` without audio conversion, for the native-stream fallback.
+
+    The audio extractor and its MP3-only ``postprocessor_args`` are removed and
+    the selector becomes ``bestaudio/best``; every other option (progress hooks,
+    output template, retries, size cap) is preserved so the retry downloads the
+    untouched source stream.
+    """
+    native = dict(opts)
+    remaining = [
+        postprocessor
+        for postprocessor in opts.get("postprocessors") or []
+        if postprocessor.get("key") != "FFmpegExtractAudio"
+    ]
+    if remaining:
+        native["postprocessors"] = remaining
+    else:
+        native.pop("postprocessors", None)
+    native.pop("postprocessor_args", None)
+    native["format"] = "bestaudio/best"
+    return native
+
+
 def _run_download(target: str, opts: dict[str, Any]) -> Any:
     """Run yt-dlp for ``target`` with a fresh ``YoutubeDL`` instance."""
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -583,6 +634,13 @@ def download_video(
     Returns ``id``, ``title``, ``canonical_id``, ``extractor_key``,
     ``filepath``, ``thumbnail``, and ``ext``. The file is left in ``workdir``;
     the worker finalizes it into the asset directory.
+
+    ``fmt="mp3"`` is the single music profile new clients send: best audio
+    converted to MP3 320 kbps (plus optional album/cover metadata). Music must
+    never fail the user, so an ffmpeg/postprocessor failure retries once with
+    the untouched native audio stream instead of raising; the result then
+    reports the real container (``webm``/``m4a``/...). ``fmt="audio"`` is
+    accepted for legacy stored jobs and already keeps the native stream.
     """
     target = validate_media_url(url, settings)
     workdir = Path(workdir)
@@ -643,28 +701,62 @@ def download_video(
     if postprocessors:
         opts["postprocessors"] = postprocessors
 
+    # Only the MP3 profile has a native-audio fallback; video profiles keep the
+    # strict behaviour and surface a friendly error instead.
+    native_opts = _native_audio_opts(opts) if fmt == "mp3" else None
+
+    def _native_audio_fallback(cause: Exception) -> Any:
+        """Retry MP3 once as the native audio stream, or fail with a safe error."""
+        if cancel is not None and cancel():
+            raise DownloadCancelled() from cause
+        try:
+            return _run_download(target, native_opts)
+        except DownloadCancelled:
+            raise
+        except (
+            yt_dlp.utils.DownloadError,
+            yt_dlp.utils.PostProcessingError,
+        ) as exc:
+            if cancel is not None and cancel():
+                raise DownloadCancelled() from exc
+            # Never leak the raw ffmpeg/postprocessor message.
+            raise DownloadError(friendly_error(exc)) from exc
+
     try:
         info = _run_download(target, opts)
     except DownloadCancelled:
         raise
-    except yt_dlp.utils.DownloadError as exc:
+    except (yt_dlp.utils.DownloadError, yt_dlp.utils.PostProcessingError) as exc:
         if cancel is not None and cancel():
             raise DownloadCancelled() from exc
-        if not _format_unavailable(exc):
+        if fmt == "mp3" and _is_postprocessing_failure(exc):
+            # ffmpeg is missing/broken (or the conversion itself failed) after
+            # the media was already downloaded: hand the user the native stream.
+            info = _native_audio_fallback(exc)
+        elif not _format_unavailable(exc):
             raise DownloadError(friendly_error(exc)) from exc
-        # The site/extractor cannot provide the requested quality (audio-only or
-        # single-stream sources, images-only posts, ...). Retry once with the
-        # most generic selector so the user still gets a file; every other
-        # option, including postprocessors and progress hooks, is preserved.
-        retry_opts = {**opts, "format": "bestaudio/best" if is_audio else "best"}
-        try:
-            info = _run_download(target, retry_opts)
-        except DownloadCancelled:
-            raise
-        except yt_dlp.utils.DownloadError as retry_exc:
-            if cancel is not None and cancel():
-                raise DownloadCancelled() from retry_exc
-            raise DownloadError(friendly_error(retry_exc)) from retry_exc
+        else:
+            # The site/extractor cannot provide the requested quality (audio-only
+            # or single-stream sources, images-only posts, ...). Retry once with
+            # the most generic selector so the user still gets a file; every
+            # other option, including postprocessors and progress hooks, is
+            # preserved. Only MP3 may in turn fall back to the native stream, so
+            # the whole flow is bounded to at most three yt-dlp runs.
+            retry_opts = {**opts, "format": "bestaudio/best" if is_audio else "best"}
+            try:
+                info = _run_download(target, retry_opts)
+            except DownloadCancelled:
+                raise
+            except (
+                yt_dlp.utils.DownloadError,
+                yt_dlp.utils.PostProcessingError,
+            ) as retry_exc:
+                if cancel is not None and cancel():
+                    raise DownloadCancelled() from retry_exc
+                if fmt == "mp3" and _is_postprocessing_failure(retry_exc):
+                    info = _native_audio_fallback(retry_exc)
+                else:
+                    raise DownloadError(friendly_error(retry_exc)) from retry_exc
 
     if not isinstance(info, dict):
         raise DownloadError("Download produced no result.")
@@ -673,8 +765,9 @@ def download_video(
     if not filepath or not Path(filepath).is_file():
         raise DownloadError("The download finished but no file was produced.")
 
-    if fmt == "mp3":
+    if fmt == "mp3" and Path(filepath).suffix.lower() == ".mp3":
         # Best effort: a failed artwork embed must leave the download intact.
+        # The native fallback yields ``.webm``/``.m4a``/... and is left alone.
         _embed_cover_art(Path(filepath), cover, album)
 
     return {
