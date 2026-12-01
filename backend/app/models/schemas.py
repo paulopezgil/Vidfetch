@@ -51,6 +51,12 @@ PlaylistItemStatus = Literal[
     "cancelled",
 ]
 FormatName = Literal[
+    # Quality *levels*: automatic fallback towards the best/worst available
+    # stream. Every explicit height profile and the legacy values stay valid so
+    # stored jobs and older clients keep working.
+    "max",
+    "normal",
+    "min",
     "best",
     "2160p",
     "1440p",

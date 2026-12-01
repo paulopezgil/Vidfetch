@@ -106,13 +106,36 @@ VIDEO_HEIGHT_PROFILES: dict[str, int] = {
     "240p": 240,
     "144p": 144,
 }
-VALID_FORMATS: tuple[str, ...] = ("best", *VIDEO_HEIGHT_PROFILES, *AUDIO_FORMATS)
+# Quality levels are relative intents rather than fixed heights. Each chain
+# starts at a target height (``height<=N`` already falls back to lower
+# heights), then accepts any stream, and ends with ``best`` so there is always a
+# candidate. ``max`` simply takes the best video plus best audio.
+QUALITY_LEVELS: tuple[str, ...] = ("min", "normal", "max")
+QUALITY_LEVEL_FORMATS: dict[str, str] = {
+    "max": "bestvideo+bestaudio/best",
+    "normal": (
+        "bestvideo[height<=720]+bestaudio/best[height<=720]/"
+        "bestvideo+bestaudio/best/best"
+    ),
+    "min": (
+        "bestvideo[height<=480]+bestaudio/best[height<=480]/"
+        "worstvideo+worstaudio/worst/bestvideo+bestaudio/best/best"
+    ),
+}
+VALID_FORMATS: tuple[str, ...] = (
+    "best",
+    *QUALITY_LEVELS,
+    *VIDEO_HEIGHT_PROFILES,
+    *AUDIO_FORMATS,
+)
 
 
 def format_spec(fmt: str) -> str:
     """Map a user-facing format profile to a yt-dlp format selector."""
     if fmt in AUDIO_FORMATS:
         return "bestaudio/best"
+    if fmt in QUALITY_LEVEL_FORMATS:
+        return QUALITY_LEVEL_FORMATS[fmt]
     if fmt == "best":
         return "bestvideo+bestaudio/best"
     height = VIDEO_HEIGHT_PROFILES.get(fmt)
@@ -519,6 +542,31 @@ def _result_filepath(info: dict[str, Any]) -> Optional[str]:
     return info.get("_filename") or info.get("filepath")
 
 
+_FORMAT_UNAVAILABLE_MARKERS: tuple[str, ...] = (
+    "requested format is not available",
+    "no video formats found",
+    "only images are available",
+    "no formats found",
+)
+
+
+def _format_unavailable(exc: Exception) -> bool:
+    """Whether a yt-dlp failure means the requested format cannot be provided.
+
+    Matched case-insensitively because yt-dlp and individual extractors word
+    this differently (``Requested format is not available``, ``no video formats
+    found``, ``only images are available``, ...).
+    """
+    message = str(exc).lower()
+    return any(marker in message for marker in _FORMAT_UNAVAILABLE_MARKERS)
+
+
+def _run_download(target: str, opts: dict[str, Any]) -> Any:
+    """Run yt-dlp for ``target`` with a fresh ``YoutubeDL`` instance."""
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        return ydl.extract_info(target, download=True)
+
+
 def download_video(
     url: str,
     fmt: str,
@@ -596,14 +644,27 @@ def download_video(
         opts["postprocessors"] = postprocessors
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(target, download=True)
+        info = _run_download(target, opts)
     except DownloadCancelled:
         raise
     except yt_dlp.utils.DownloadError as exc:
         if cancel is not None and cancel():
             raise DownloadCancelled() from exc
-        raise DownloadError(friendly_error(exc)) from exc
+        if not _format_unavailable(exc):
+            raise DownloadError(friendly_error(exc)) from exc
+        # The site/extractor cannot provide the requested quality (audio-only or
+        # single-stream sources, images-only posts, ...). Retry once with the
+        # most generic selector so the user still gets a file; every other
+        # option, including postprocessors and progress hooks, is preserved.
+        retry_opts = {**opts, "format": "bestaudio/best" if is_audio else "best"}
+        try:
+            info = _run_download(target, retry_opts)
+        except DownloadCancelled:
+            raise
+        except yt_dlp.utils.DownloadError as retry_exc:
+            if cancel is not None and cancel():
+                raise DownloadCancelled() from retry_exc
+            raise DownloadError(friendly_error(retry_exc)) from retry_exc
 
     if not isinstance(info, dict):
         raise DownloadError("Download produced no result.")
