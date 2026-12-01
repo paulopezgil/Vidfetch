@@ -85,6 +85,9 @@ export interface DownloadJobList {
 }
 
 export type DownloadFormat =
+  | "min"
+  | "normal"
+  | "max"
   | "best"
   | "2160p"
   | "1440p"

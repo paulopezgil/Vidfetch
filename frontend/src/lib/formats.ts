@@ -1,30 +1,52 @@
 import type { DownloadFormat } from "../types/v2";
 
 /**
- * Height caps the backend accepts, highest first.
+ * Video quality levels offered by the menu, lowest first.
  *
- * Playlists and single videos both use these caps; an odd source height such
- * as 576p is rounded down to a cap instead of being sent as-is.
+ * The backend resolves each level to a height cap with a downward fallback and
+ * retries with `best`, so the three levels are always selectable regardless of
+ * the heights a source reports.
  */
-export const SUPPORTED_HEIGHTS = [
-  2160, 1440, 1080, 720, 540, 480, 360, 240, 144,
+export const VIDEO_FORMATS = ["min", "normal", "max"] as const;
+
+/** Legacy per-height profiles that stored jobs may still carry. */
+const LEGACY_HEIGHT_FORMATS = [
+  "2160p",
+  "1440p",
+  "1080p",
+  "720p",
+  "540p",
+  "480p",
+  "360p",
+  "240p",
+  "144p",
 ] as const;
 
-/** Caps offered for a whole playlist, where each item may differ. */
-export const PLAYLIST_HEIGHTS = [
-  2160, 1440, 1080, 720, 540, 480, 360,
-] as const;
-
-const HEIGHT_FORMATS = new Set<DownloadFormat>(
-  SUPPORTED_HEIGHTS.map((height) => `${height}p` as DownloadFormat),
-);
+/** Height cap a legacy profile was chosen for; higher caps mean more quality. */
+const HEIGHT_LEVELS: Record<number, DownloadFormat> = {
+  2160: "max",
+  1440: "max",
+  1080: "max",
+  720: "normal",
+  540: "normal",
+  480: "min",
+  360: "min",
+  240: "min",
+  144: "min",
+};
 
 const DOWNLOAD_FORMATS = new Set<DownloadFormat>([
+  ...VIDEO_FORMATS,
   "best",
-  ...HEIGHT_FORMATS,
+  ...LEGACY_HEIGHT_FORMATS,
   "audio",
   "mp3",
 ]);
+
+/** Map an exact height to the level that covers it. */
+function levelForHeight(height: number): DownloadFormat | null {
+  return HEIGHT_LEVELS[height] ?? null;
+}
 
 /** True for the profiles that only produce audio. */
 export function isAudioFormat(format: DownloadFormat): boolean {
@@ -39,30 +61,34 @@ export function isDownloadFormat(value: string): value is DownloadFormat {
 /**
  * Read the profile from a stored selector.
  *
- * Jobs and playlists store the intent (`720p`, `audio`, optionally `+subs`).
- * Rows written by older versions can still hold a raw yt-dlp selector, so
- * those are recognised too. Unknown values fall back to `best`, which always
- * resolves.
+ * Jobs and playlists store the intent (`normal`, `audio`, optionally `+subs`).
+ * Rows written by older versions can still hold a per-height profile (`720p`)
+ * or a raw yt-dlp selector, so those are recognised and folded into the level
+ * that covers them. Unknown values fall back to `max`, which always resolves.
  */
 export function formatFromSelector(selector: string): DownloadFormat {
   const value = (selector ?? "").trim().toLowerCase();
   const intent = value.split("+")[0];
-  if (isDownloadFormat(intent)) return intent;
 
+  if (intent === "min" || intent === "normal" || intent === "max") {
+    return intent;
+  }
+  if (intent === "audio" || intent === "mp3") return intent;
+  if (intent === "best") return "max";
+
+  // Legacy stored heights (`720p`) and raw height caps (`height<=720`).
   const heightMatch =
     value.match(/height\s*<=\s*(\d+)/) ?? value.match(/(\d{3,4})p\b/);
   if (heightMatch) {
-    const height = Number(heightMatch[1]);
-    if ((SUPPORTED_HEIGHTS as readonly number[]).includes(height)) {
-      return `${height}p` as DownloadFormat;
-    }
+    const level = levelForHeight(Number(heightMatch[1]));
+    if (level) return level;
   }
 
   // Raw `bestvideo+bestaudio/best` is the full-quality profile; a bare
   // `bestaudio` selector was the old MP3 path.
-  if (value.includes("bestvideo")) return "best";
+  if (value.includes("bestvideo")) return "max";
   if (value.includes("bestaudio") || value.includes("mp3")) return "mp3";
-  return "best";
+  return "max";
 }
 
 /** Human label for a stored selector, used by jobs and library rows. */
@@ -70,6 +96,7 @@ export function formatLabel(selector: string): string {
   const format = formatFromSelector(selector);
   if (format === "audio") return "Àudio (millor)";
   if (format === "mp3") return "MP3 320";
-  if (format === "best") return "Millor disponible";
-  return `Vídeo · ${format}`;
+  if (format === "min") return "Mínima";
+  if (format === "normal") return "Normal · 720p";
+  return "Màxima";
 }

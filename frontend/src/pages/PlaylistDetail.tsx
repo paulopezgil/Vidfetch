@@ -89,7 +89,7 @@ export default function PlaylistDetail() {
   const [detail, setDetail] = useState<PlaylistDetailV2 | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [format, setFormat] = useState<DownloadFormat>("best");
+  const [format, setFormat] = useState<DownloadFormat>("normal");
   // Audio profiles never carry subtitles, so embedding is turned off.
   const audioOnly = isAudioFormat(format);
   const [embedSubs, setEmbedSubs] = useState(false);
@@ -367,7 +367,6 @@ export default function PlaylistDetail() {
                   formatTouchedRef.current = true;
                   setFormat(value);
                 }}
-                isPlaylist
               />
             </div>
 

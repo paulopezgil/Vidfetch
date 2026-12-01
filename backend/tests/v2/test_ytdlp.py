@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yt_dlp
 
+from backend.app.models.schemas import DownloadRequest
 from backend.app.services import ytdlp
 from backend.tests.v2.fakes import make_settings
 
@@ -281,6 +282,45 @@ def test_format_spec_mapping(fmt, expected):
     assert ytdlp._format_spec(fmt) == expected
 
 
+@pytest.mark.parametrize(
+    "fmt,expected",
+    [
+        ("max", "bestvideo+bestaudio/best"),
+        (
+            "normal",
+            "bestvideo[height<=720]+bestaudio/best[height<=720]/"
+            "bestvideo+bestaudio/best/best",
+        ),
+        (
+            "min",
+            "bestvideo[height<=480]+bestaudio/best[height<=480]/"
+            "worstvideo+worstaudio/worst/bestvideo+bestaudio/best/best",
+        ),
+    ],
+)
+def test_quality_level_format_spec_mapping(fmt, expected):
+    assert ytdlp.format_spec(fmt) == expected
+    assert ytdlp._format_spec(fmt) == expected
+
+
+def test_quality_level_chains_degrade_to_generic_and_best_candidates():
+    normal = ytdlp.format_spec("normal").split("/")
+    assert normal[0] == "bestvideo[height<=720]+bestaudio"
+    assert normal[1] == "best[height<=720]"  # lower heights than 720p
+    assert normal[2] == "bestvideo+bestaudio"  # any stream
+    assert normal[-1] == "best"  # always a candidate
+
+    minimum = ytdlp.format_spec("min").split("/")
+    assert minimum[0] == "bestvideo[height<=480]+bestaudio"
+    assert minimum[1] == "best[height<=480]"  # lower heights than 480p
+    assert minimum[2] == "worstvideo+worstaudio"  # any (cheapest) stream
+    assert minimum[3] == "worst"
+    assert minimum[4] == "bestvideo+bestaudio"  # any stream, again
+    assert minimum[-1] == "best"  # always a candidate
+
+    assert ytdlp.format_spec("max").split("/") == ["bestvideo+bestaudio", "best"]
+
+
 @pytest.mark.parametrize("fmt", ["4k", "1080", "audio ", "video", ""])
 def test_format_spec_rejects_unknown_format(fmt):
     with pytest.raises(ytdlp.DownloadError) as excinfo:
@@ -293,6 +333,9 @@ def test_format_spec_rejects_unknown_format(fmt):
     "fmt",
     [
         "best",
+        "min",
+        "normal",
+        "max",
         "2160p",
         "1440p",
         "1080p",
@@ -311,6 +354,33 @@ def test_intent_encoding_round_trips_for_every_format(fmt):
     assert ytdlp.parse_intent(fmt) == (fmt, False)
     assert ytdlp.encode_intent(fmt, True) == f"{fmt}+subs"
     assert ytdlp.parse_intent(f"{fmt}+subs") == (fmt, True)
+
+
+@pytest.mark.parametrize("fmt", ["min", "normal", "max"])
+def test_quality_level_intents_round_trip(fmt):
+    assert ytdlp.parse_intent(fmt) == (fmt, False)
+    assert ytdlp.parse_intent(f"{fmt}+subs") == (fmt, True)
+    assert ytdlp.encode_intent(fmt, False) == fmt
+    assert ytdlp.encode_intent(fmt, True) == f"{fmt}+subs"
+
+
+@pytest.mark.parametrize("fmt", ["min", "normal", "max"])
+def test_download_request_accepts_quality_levels(fmt):
+    request = DownloadRequest(url="https://example.test/v", format=fmt)
+
+    assert request.format == fmt
+
+
+@pytest.mark.parametrize("fmt", ["best", "720p", "audio", "mp3"])
+def test_download_request_keeps_legacy_formats(fmt):
+    request = DownloadRequest(url="https://example.test/v", format=fmt)
+
+    assert request.format == fmt
+
+
+def test_download_request_rejects_unknown_quality_level():
+    with pytest.raises(ValueError):
+        DownloadRequest(url="https://example.test/v", format="ultra")
 
 
 def test_intent_parse_falls_back_to_best_for_unknown_selectors():
@@ -534,6 +604,194 @@ def test_download_video_maps_failures_and_redacts(tmp_path, settings, monkeypatc
     assert excinfo.value.code == "download_failed"
     assert "Network error" in excinfo.value.message
     assert "user:pass" not in excinfo.value.message
+
+
+def _unavailable_then_success(marker: str = "Requested format is not available"):
+    """First yt-dlp attempt rejects the format; the second writes fake media."""
+    attempts: list[str] = []
+
+    def factory(opts, url, download):
+        attempts.append(opts["format"])
+        if len(attempts) == 1:
+            raise yt_dlp.utils.DownloadError(marker)
+        opts["progress_hooks"][0](
+            {
+                "status": "downloading",
+                "downloaded_bytes": 512,
+                "total_bytes": 1024,
+            }
+        )
+        path = Path(
+            opts["outtmpl"].replace("%(id)s", "vid1").replace("%(ext)s", "mp4")
+        )
+        path.write_bytes(b"media-bytes")
+        return {
+            "id": "vid1",
+            "title": "Clip",
+            "ext": "mp4",
+            "extractor_key": "Youtube",
+            "requested_downloads": [{"filepath": str(path)}],
+        }
+
+    return factory, attempts
+
+
+def test_download_video_retries_with_best_when_format_is_unavailable(
+    tmp_path, settings, monkeypatch
+):
+    factory, attempts = _unavailable_then_success()
+    _install_ydl(monkeypatch, factory)
+    seen: list[dict] = []
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "min",
+        True,  # subtitle intent must survive the retry
+        tmp_path / "work",
+        seen.append,
+        lambda: False,
+        settings,
+    )
+
+    assert attempts == [ytdlp.format_spec("min"), "best"]
+    assert len(FakeYDL.instances) == 2
+    first, retry = FakeYDL.instances
+    assert first["format"] == ytdlp.format_spec("min")
+    assert retry["format"] == "best"
+    # Every other option is preserved, including postprocessors and hooks.
+    assert retry["writesubtitles"] is True
+    assert retry["embedsubtitles"] is True
+    assert retry["merge_output_format"] == "mp4"
+    assert [pp["key"] for pp in retry["postprocessors"]] == [
+        "FFmpegEmbedSubtitle"
+    ]
+    assert retry["progress_hooks"] == first["progress_hooks"]
+    # The retry attempt reports progress and produces the real file.
+    assert [payload["status"] for payload in seen] == ["downloading"]
+    assert result["filepath"] == str(tmp_path / "work" / "vid1.mp4")
+    assert Path(result["filepath"]).read_bytes() == b"media-bytes"
+
+
+@pytest.mark.parametrize("marker", ["no video formats found", "only images are available"])
+def test_download_video_retries_on_every_unavailable_format_marker(
+    marker, tmp_path, settings, monkeypatch
+):
+    factory, attempts = _unavailable_then_success(marker)
+    _install_ydl(monkeypatch, factory)
+
+    ytdlp.download_video(
+        "https://example.test/v",
+        "normal",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+    )
+
+    assert attempts == [ytdlp.format_spec("normal"), "best"]
+    assert len(FakeYDL.instances) == 2
+
+
+def test_download_video_audio_retry_keeps_audio_fallback(
+    tmp_path, settings, monkeypatch
+):
+    factory, attempts = _unavailable_then_success("no formats found")
+    _install_ydl(monkeypatch, factory)
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "audio",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+    )
+
+    assert attempts == ["bestaudio/best", "bestaudio/best"]
+    assert len(FakeYDL.instances) == 2
+    assert FakeYDL.instances[1]["format"] == "bestaudio/best"
+    assert result["id"] == "vid1"
+
+
+def test_download_video_retry_is_cancelled_before_the_second_attempt(
+    tmp_path, settings, monkeypatch
+):
+    state = {"cancel": False}
+
+    def factory(opts, url, download):
+        state["cancel"] = True
+        raise yt_dlp.utils.DownloadError("Requested format is not available")
+
+    _install_ydl(monkeypatch, factory)
+
+    with pytest.raises(ytdlp.DownloadCancelled):
+        ytdlp.download_video(
+            "https://example.test/v",
+            "max",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: state["cancel"],
+            settings,
+        )
+
+    assert len(FakeYDL.instances) == 1
+
+
+def test_download_video_does_not_retry_unrelated_errors(
+    tmp_path, settings, monkeypatch
+):
+    _install_ydl(
+        monkeypatch,
+        lambda opts, url, download: (_ for _ in ()).throw(
+            yt_dlp.utils.DownloadError("Video unavailable")
+        ),
+    )
+
+    with pytest.raises(ytdlp.DownloadError) as excinfo:
+        ytdlp.download_video(
+            "https://example.test/v",
+            "min",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: False,
+            settings,
+        )
+
+    assert len(FakeYDL.instances) == 1
+    assert excinfo.value.code == "download_failed"
+    assert "unavailable" in excinfo.value.message.lower()
+
+
+def test_download_video_failed_retry_is_redacted(tmp_path, settings, monkeypatch):
+    _install_ydl(
+        monkeypatch,
+        lambda opts, url, download: (_ for _ in ()).throw(
+            yt_dlp.utils.DownloadError(
+                "Requested format is not available for "
+                "https://user:pass@example.test/v?token=abc"
+            )
+        ),
+    )
+
+    with pytest.raises(ytdlp.DownloadError) as excinfo:
+        ytdlp.download_video(
+            "https://example.test/v",
+            "normal",
+            False,
+            tmp_path / "work",
+            lambda payload: None,
+            lambda: False,
+            settings,
+        )
+
+    assert len(FakeYDL.instances) == 2
+    assert excinfo.value.code == "download_failed"
+    assert "user:pass" not in excinfo.value.message
+    assert "token=abc" not in excinfo.value.message
 
 
 def test_download_video_without_output_file_fails(tmp_path, settings, monkeypatch):

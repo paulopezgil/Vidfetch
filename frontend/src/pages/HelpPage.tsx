@@ -127,7 +127,7 @@ const DOWNLOAD_STEPS: GuideStep[] = [
   {
     title: "Tria la qualitat",
     detail:
-      "Al menú de qualitat tria «Millor disponible», un topall «Fins a …p» (a les llistes), «Àudio (millor)» o «MP3 320». Als vídeos individuals només s’ofereixen les altures disponibles. Si el vídeo admet subtítols i els vols, activa «Incrusta els subtítols si estan disponibles» abans de descarregar.",
+      "Al menú de qualitat tria «Mínima» (fins a 480p; baixa automàticament a altures menors si cal), «Normal» (fins a 720p, l’opció per defecte per a vídeos i llistes, que també baixa a altures menors si cal) o «Màxima» (la millor qualitat disponible). També pots triar «Àudio (millor)» o «MP3 320» per descarregar només el so. Si el servidor no pot servir la qualitat triada, agafa automàticament el millor flux que trobi, així que triar una qualitat no bloqueja mai la descàrrega. Si el vídeo admet subtítols i els vols, activa «Incrusta els subtítols si estan disponibles» abans de descarregar.",
   },
   {
     title: "Inicia la descàrrega",
