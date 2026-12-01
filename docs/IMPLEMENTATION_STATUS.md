@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **`v2.6.3` released** |
+| Status | **`v2.7.0` released** |
 | Baseline | `v1.9.0` |
-| Current released version | `v2.6.3` |
+| Current released version | `v2.7.0` |
 | Branch | `main` |
-| Last updated | 2026-11-27 |
+| Last updated | 2026-12-01 |
 
 This is the implementation checklist for the current development cycle. The root
 `README.md` documents the shipped application; `docs/V2_SETUP.md` has the
@@ -56,6 +56,12 @@ The long-lived `v2` branch was merged and deleted after the v2.0.x releases.
 - [x] Offline metadata cache, queued edits, offline media cache, automatic two-phase transfers, and the production service worker.
 - [x] Account menu with switch-account/sign-out and identity-scoped offline cleanup.
 - [x] Release hardening: isolation/validation/ordering tests, storage overview, code splitting, and accessibility.
+- [x] Minimum/Normal/Maximum video quality levels with a never-fail server fallback.
+- [x] A single MP3 music profile that falls back to the native audio stream.
+- [x] Chunked device transfers with per-file and aggregate progress bars.
+- [x] Offline-safe compatible-platform marks on Inici.
+- [x] Catalan, Basque and Arabic (RTL) interface with a persisted language selector.
+- [x] Separate song title/artist/album metadata with `- Topic`/`VEVO` cleanup.
 
 ## Pending
 
@@ -76,6 +82,7 @@ The long-lived `v2` branch was merged and deleted after the v2.0.x releases.
 - [x] Final release checks and `v2.6.1` release/tag from `main`.
 - [x] Final release checks and `v2.6.2` release/tag from `main`.
 - [x] Final release checks and `v2.6.3` release/tag from `main`.
+- [x] Final release checks and `v2.7.0` release/tag from `main`.
 - [ ] Live production smoke test on Vercel + VPS + Supabase Cloud.
 - [ ] Playlist-item retry job creation.
 - [ ] Playlist cover streaming endpoint.
@@ -86,8 +93,11 @@ The long-lived `v2` branch was merged and deleted after the v2.0.x releases.
 
 | Check | Result |
 | --- | --- |
-| Backend pytest | 699 passed |
-| Frontend production build | Passed; 24 lazy JS chunks |
+| Backend pytest | 915 passed, 68 skipped (real-PostgreSQL tests gated by `TEST_DATABASE_URL`) |
+| Frontend production build | Passed; route-level lazy chunks |
+| Chunked media transfer | Media token exposes size/filename; `206`/`Content-Range`/`416` and CORS-exposed range headers covered |
+| i18n | 544 keys in each of ca/eu/ar; `ar` renders `dir=rtl`; browser smoke on `/login` for ca/eu/ar |
+| Song metadata | Track/artist/album kept separate, `- Topic`/`VEVO` cleaned, user edits preserved |
 | Offline media | Saved song played with the backend stopped and zero media requests |
 | Offline metadata | Cached reads, queued edits, FIFO flush on reconnect |
 | Account menu | Logout clears responses/queue and keeps saved media |
