@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
 import { formatDuration } from "../lib";
-import { isAudioFormat } from "../lib/formats";
+import { isAudioFormat, isAudioOnlySource, resolveFormat } from "../lib/formats";
 import Thumbnail from "./Thumbnail";
 import Button from "./Button";
 import Card from "./Card";
@@ -24,13 +24,31 @@ export default function InfoPreview({
   submitting,
   onDownload,
 }: InfoPreviewProps) {
-  const [format, setFormat] = useState<FormatName>("normal");
-  const [embedSubs, setEmbedSubs] = useState(false);
-
   const isPlaylist = info.type === "playlist";
   const operationType: OperationType = isPlaylist ? "playlist" : "video";
-  // Audio profiles never carry subtitles, so embedding is turned off.
-  const audioOnly = isAudioFormat(format);
+
+  // A single media item that reports no video height but has audio is an
+  // audio-only source: music is its only profile (and the backend always
+  // falls back to the native stream if MP3 conversion fails). Playlists are
+  // never audio-only.
+  const audioOnly = isAudioOnlySource(info);
+
+  const [format, setFormat] = useState<FormatName>(() =>
+    resolveFormat(audioOnly, "normal"),
+  );
+  const [embedSubs, setEmbedSubs] = useState(false);
+
+  // A new preview can replace the current one without remounting this card,
+  // so re-apply the default whenever the source changes.
+  useEffect(() => {
+    setFormat(resolveFormat(audioOnly, "normal"));
+    setEmbedSubs(false);
+  }, [info, audioOnly]);
+
+  // Audio-only sources always submit the music profile, whatever the state
+  // held before. Audio profiles never carry subtitles, so embedding is off.
+  const submittedFormat: FormatName = resolveFormat(audioOnly, format);
+  const isAudio = isAudioFormat(submittedFormat);
 
   return (
     <Card variant="outlined" className="overflow-hidden">
@@ -77,14 +95,18 @@ export default function InfoPreview({
             <p className="mb-2 text-label-large text-on-surface-variant">
               Format
             </p>
-            <FormatMenu value={format} onChange={setFormat} />
+            <FormatMenu
+              value={submittedFormat}
+              onChange={setFormat}
+              audioOnly={audioOnly}
+            />
           </div>
 
           <div className="mt-5">
             <Switch
-              checked={embedSubs && !audioOnly}
+              checked={embedSubs && !isAudio}
               onChange={setEmbedSubs}
-              disabled={audioOnly}
+              disabled={isAudio}
               label="Incrusta els subtítols si estan disponibles"
             />
           </div>
@@ -94,8 +116,8 @@ export default function InfoPreview({
               onClick={() =>
                 onDownload({
                   operation_type: operationType,
-                  format,
-                  embed_subs: embedSubs && !audioOnly,
+                  format: submittedFormat,
+                  embed_subs: embedSubs && !isAudio,
                 })
               }
               disabled={submitting}

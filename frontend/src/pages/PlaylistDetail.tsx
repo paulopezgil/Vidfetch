@@ -368,6 +368,7 @@ export default function PlaylistDetail() {
                   formatTouchedRef.current = true;
                   setFormat(value);
                 }}
+                audioOnly={false}
               />
             </div>
 
