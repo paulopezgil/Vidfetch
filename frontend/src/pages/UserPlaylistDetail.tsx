@@ -12,8 +12,6 @@ import {
   getUserPlaylist,
   removeUserPlaylistTrack,
   reorderUserPlaylistTracks,
-  triggerDownload,
-  withDownloadFlag,
 } from "../lib/api";
 import Button from "../components/Button";
 import Card from "../components/Card";
@@ -32,7 +30,9 @@ import Thumbnail from "../components/Thumbnail";
 import TrackEditDialog from "../components/TrackEditDialog";
 import { useToast } from "../components/Toast";
 import { useMediaToken } from "../lib/useMediaToken";
-import { mediaTypeFor } from "../lib/trackDisplay";
+import { extensionOf, mediaTypeFor } from "../lib/trackDisplay";
+import { startDeviceTransfer } from "../downloads/transfers";
+import TransferProgressInline from "../components/TransferProgressInline";
 import { usePlayer } from "../player/PlayerProvider";
 import { setActivePlaylistTitle } from "../navigation";
 import { QUEUED_MUTATION_MESSAGE, isOffline } from "../offline/status";
@@ -531,7 +531,12 @@ function PlaylistTrackRow({
         toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
         return;
       }
-      triggerDownload(withDownloadFlag(fresh.url));
+      startDeviceTransfer({
+        assetId: track.asset_id,
+        title: track.title,
+        extension: extensionOf(track),
+        kind: mediaType,
+      });
     } catch (e) {
       toast(
         e instanceof Error
@@ -641,6 +646,7 @@ function PlaylistTrackRow({
           />
         </div>
       </div>
+      <TransferProgressInline assetId={track.asset_id} />
     </li>
   );
 }

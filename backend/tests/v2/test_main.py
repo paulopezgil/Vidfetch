@@ -102,6 +102,50 @@ def test_cors_preflight_allows_authorization_header(tmp_path):
     assert "authorization" in allowed
 
 
+@pytest.mark.parametrize(
+    ("cors_origins", "origin"),
+    [
+        ("*", "https://any.example.test"),
+        ("https://app.example.test", "https://app.example.test"),
+    ],
+)
+def test_cors_exposes_range_and_content_headers(tmp_path, cors_origins, origin):
+    # A cross-origin chunked downloader needs to read these off the response;
+    # without expose_headers the browser hides them from fetch().
+    settings = make_settings(tmp_path, CORS_ORIGINS=cors_origins)
+
+    with app_client(settings) as (app, client):
+        response = client.get("/", headers={"Origin": origin})
+
+    assert response.status_code == 200
+    assert "access-control-allow-origin" in response.headers
+    exposed = response.headers["access-control-expose-headers"].lower()
+    assert "accept-ranges" in exposed
+    assert "content-disposition" in exposed
+    assert "content-length" in exposed
+    assert "content-range" in exposed
+    assert "etag" in exposed
+    assert "last-modified" in exposed
+
+
+def test_cors_preflight_allows_range_request_header(tmp_path):
+    settings = make_settings(tmp_path, CORS_ORIGINS="https://app.example.test")
+
+    with app_client(settings) as (app, client):
+        response = client.options(
+            "/api/media/any-asset",
+            headers={
+                "Origin": "https://app.example.test",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "range",
+            },
+        )
+
+    assert response.status_code == 200
+    allowed = response.headers["access-control-allow-headers"].lower()
+    assert "range" in allowed
+
+
 def test_cors_unknown_origin_is_not_allowed(tmp_path):
     settings = make_settings(
         tmp_path, CORS_ORIGINS="https://app.example.test"

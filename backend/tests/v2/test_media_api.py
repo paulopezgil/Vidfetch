@@ -93,6 +93,25 @@ def test_token_issuance_returns_media_and_thumbnail_urls(tmp_path):
     assert body["expires_at"]
 
 
+def test_token_issuance_reports_stored_size_and_filename(tmp_path):
+    settings = make_settings(tmp_path, MEDIA_TOKEN_SECRET=MEDIA_SECRET)
+    profile = _approved()
+    asset = _seed_asset(settings, body=b"0123456789")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, asset)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/media/{asset['id']}/token",
+            headers=_headers(profile),
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["size_bytes"] == 10
+    assert body["filename"] == "clip.mp4"
+
+
 def test_token_issuance_uses_absolute_urls_when_public_api_url_is_set(tmp_path):
     settings = make_settings(
         tmp_path,
@@ -205,6 +224,58 @@ def test_stream_media_supports_range_requests(tmp_path):
     assert response.status_code == 206
     assert response.content == b"0123"
     assert response.headers["content-range"] == "bytes 0-3/10"
+    assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers["content-length"] == "4"
+
+
+def test_stream_media_rejects_unsatisfiable_range(tmp_path):
+    settings = make_settings(tmp_path, MEDIA_TOKEN_SECRET=MEDIA_SECRET)
+    profile = _approved()
+    asset = _seed_asset(settings, body=b"0123456789")
+    token = _token(settings, asset["id"], profile["id"])
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, asset)
+
+    with app_client(settings, db) as (app, client):
+        response = client.get(
+            f"/api/media/{asset['id']}?token={token}",
+            headers={"Range": "bytes=50-60"},
+        )
+
+    assert response.status_code == 416
+    assert response.headers["content-range"] == "bytes */10"
+
+
+def test_range_response_exposes_headers_to_cross_origin_client(tmp_path):
+    settings = make_settings(
+        tmp_path,
+        MEDIA_TOKEN_SECRET=MEDIA_SECRET,
+        CORS_ORIGINS="https://app.example.test",
+    )
+    profile = _approved()
+    asset = _seed_asset(settings, body=b"0123456789")
+    token = _token(settings, asset["id"], profile["id"])
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, asset)
+
+    with app_client(settings, db) as (app, client):
+        response = client.get(
+            f"/api/media/{asset['id']}?token={token}",
+            headers={
+                "Range": "bytes=0-3",
+                "Origin": "https://app.example.test",
+            },
+        )
+
+    assert response.status_code == 206
+    assert (
+        response.headers["access-control-allow-origin"]
+        == "https://app.example.test"
+    )
+    exposed = response.headers["access-control-expose-headers"].lower()
+    assert "accept-ranges" in exposed
+    assert "content-range" in exposed
+    assert "content-length" in exposed
 
 
 def test_expired_token_is_rejected_before_database_access(tmp_path):

@@ -148,11 +148,19 @@ class HealthOut(_ORMModel):
 
 
 class MediaTokenOut(_ORMModel):
-    """A short-lived signed media URL."""
+    """A short-lived signed media URL.
+
+    ``size_bytes`` and ``filename`` describe the stored file so a client can
+    drive a chunked (HTTP Range) download with real progress and a sensible
+    save name without an extra round-trip. Both are optional so older clients
+    and non-ready assets keep working unchanged.
+    """
 
     token: str
     url: str
     thumbnail_url: str | None = None
+    size_bytes: int | None = None
+    filename: str | None = None
     expires_at: datetime
     expires_in: int
 

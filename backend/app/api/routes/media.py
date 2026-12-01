@@ -149,7 +149,8 @@ async def issue_media_token(
     if asset is None:
         raise _asset_not_found()
 
-    _ready_asset_path(storage, asset)
+    media_path = _ready_asset_path(storage, asset)
+    stored_size = asset.get("file_size_bytes")
 
     token = sign_media_token(
         settings.media_token_secret,
@@ -180,6 +181,8 @@ async def issue_media_token(
         token=token,
         url=_public_url(settings, f"/api/media/{asset_id}?token={token}"),
         thumbnail_url=thumbnail_url,
+        size_bytes=int(stored_size) if stored_size is not None else None,
+        filename=media_path.name,
         expires_at=expires_at,
         expires_in=settings.media_token_ttl_seconds,
     )

@@ -471,7 +471,13 @@ export function triggerDownload(url: string, filename?: string): void {
   anchor.remove();
 }
 
-function triggerBlobDownload(blob: Blob, filename: string): void {
+/**
+ * Hand an assembled blob to the browser's download manager.
+ *
+ * Used by the chunked transfer queue so a device save only happens once the
+ * whole file is in memory; the object URL is revoked on the next task.
+ */
+export function saveBlobToDevice(blob: Blob, filename: string): void {
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = href;
@@ -1086,5 +1092,5 @@ export async function downloadPlaylistZip(
   const { blob, filename } = await fetchBlob(
     `/playlists/${encodeURIComponent(playlistId)}/zip`,
   );
-  triggerBlobDownload(blob, filename || fallbackName);
+  saveBlobToDevice(blob, filename || fallbackName);
 }

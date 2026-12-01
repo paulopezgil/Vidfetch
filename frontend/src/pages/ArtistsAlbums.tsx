@@ -2,12 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Track } from "../types/v2";
 import { formatDuration } from "../lib";
-import {
-  getMediaToken,
-  listTracks,
-  triggerDownload,
-  withDownloadFlag,
-} from "../lib/api";
+import { getMediaToken, listTracks } from "../lib/api";
 import Card from "../components/Card";
 import EmptyState from "../components/EmptyState";
 import ErrorBanner from "../components/ErrorBanner";
@@ -26,7 +21,9 @@ import TrackEditDialog from "../components/TrackEditDialog";
 import { useToast } from "../components/Toast";
 import { usePlayer } from "../player/PlayerProvider";
 import { useMediaToken } from "../lib/useMediaToken";
-import { mediaTypeFor } from "../lib/trackDisplay";
+import { extensionOf, mediaTypeFor } from "../lib/trackDisplay";
+import { startDeviceTransfer } from "../downloads/transfers";
+import TransferProgressInline from "../components/TransferProgressInline";
 import { useImageCache } from "../offline/images";
 
 type GroupTab = "artists" | "albums";
@@ -498,7 +495,12 @@ function TrackRow({
         toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
         return;
       }
-      triggerDownload(withDownloadFlag(fresh.url));
+      startDeviceTransfer({
+        assetId: track.asset_id,
+        title: track.title,
+        extension: extensionOf(track),
+        kind: mediaType,
+      });
     } catch (e) {
       toast(
         e instanceof Error
@@ -578,6 +580,7 @@ function TrackRow({
           />
         </div>
       </div>
+      <TransferProgressInline assetId={track.asset_id} />
     </div>
   );
 }
