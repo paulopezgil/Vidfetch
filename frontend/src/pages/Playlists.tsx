@@ -15,6 +15,7 @@ import PlaylistCollage from "../components/PlaylistCollage";
 import PlaylistDialog from "../components/PlaylistDialog";
 import Spinner from "../components/Spinner";
 import { useToast } from "../components/Toast";
+import { useI18n } from "../i18n";
 
 const PLAYLIST_LIMIT = 100;
 /** Covers shown in one collage tile. */
@@ -30,6 +31,7 @@ const COLLAGE_TRACKS = 4;
  */
 export default function Playlists() {
   const toast = useToast();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [curated, setCurated] = useState<UserPlaylist[]>([]);
   const [shared, setShared] = useState<UserPlaylist[]>([]);
@@ -58,7 +60,7 @@ export default function Playlists() {
         failures.push(
           curatedResult.reason instanceof Error
             ? curatedResult.reason.message
-            : "No s’han pogut carregar les teves llistes.",
+            : t("playlists.loadCuratedFailed"),
         );
       }
 
@@ -72,7 +74,7 @@ export default function Playlists() {
         failures.push(
           sharedResult.reason instanceof Error
             ? sharedResult.reason.message
-            : "No s’han pogut carregar les llistes compartides amb tu.",
+            : t("playlists.loadSharedFailed"),
         );
       }
 
@@ -81,7 +83,7 @@ export default function Playlists() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refresh();
@@ -134,10 +136,10 @@ export default function Playlists() {
 
   const handleCreated = useCallback(
     (playlist: UserPlaylist) => {
-      toast(`«${playlist.name}» creada`, "success");
+      toast(t("playlists.created", { name: playlist.name }), "success");
       navigate(`/playlists/${encodeURIComponent(playlist.id)}`);
     },
-    [navigate, toast],
+    [navigate, t, toast],
   );
 
   return (
@@ -151,17 +153,17 @@ export default function Playlists() {
               id="curated-heading"
               className="text-title-medium text-on-surface"
             >
-              Les meves llistes
+              {t("playlists.curated")}
             </h2>
           </div>
           <Button onClick={() => setCreateOpen(true)}>
             <Icon name="add" className="text-[18px]" />
-            Crea una llista
+            {t("playlists.create")}
           </Button>
         </div>
 
         {loading && curated.length === 0 ? (
-          <SectionLoading label="S’estan carregant les teves llistes…" />
+          <SectionLoading label={t("playlists.loadingCurated")} />
         ) : curated.length > 0 ? (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {curated.map((playlist) => (
@@ -176,8 +178,8 @@ export default function Playlists() {
         ) : !loading && !curatedFailed ? (
           <EmptyState
             icon="queue_music"
-            title="Encara no hi ha llistes"
-            description="Crea una llista per agrupar cançons en l’ordre que vulguis."
+            title={t("playlists.emptyTitle")}
+            description={t("playlists.emptyBody")}
           />
         ) : null}
       </section>
@@ -190,7 +192,7 @@ export default function Playlists() {
                 id="shared-heading"
                 className="text-title-medium text-on-surface"
               >
-                Compartides amb mi
+                {t("playlists.shared")}
               </h2>
             </div>
             <span className="text-label-medium text-on-surface-variant">
@@ -235,6 +237,7 @@ function CuratedPlaylistCard({
   playlist: UserPlaylist;
   tracks: Track[];
 }) {
+  const { t } = useI18n();
   const count = playlist.track_count;
 
   return (
@@ -263,7 +266,7 @@ function CuratedPlaylistCard({
           ) : null}
           <p className="mt-auto flex items-center gap-1 pt-1 text-label-medium text-on-surface-variant">
             <Icon name="music_note" className="text-[16px]" />
-            {count} {count === 1 ? "cançó" : "cançons"}
+            {count} {t(count === 1 ? "library.songOne" : "library.songMany")}
           </p>
         </div>
       </Link>
@@ -278,8 +281,9 @@ function SharedPlaylistCard({
   playlist: UserPlaylist;
   tracks: Track[];
 }) {
+  const { t } = useI18n();
   const count = playlist.track_count;
-  const owner = playlist.owner_email || "un altre usuari";
+  const owner = playlist.owner_email || t("playlists.otherUser");
 
   return (
     <Card
@@ -302,11 +306,13 @@ function SharedPlaylistCard({
           </p>
           <p className="flex min-w-0 items-center gap-1 text-body-small text-on-surface-variant">
             <Icon name="share" className="shrink-0 text-[14px]" />
-            <span className="truncate">Compartida per {owner}</span>
+            <span className="truncate">
+              {t("playlists.sharedBy", { owner })}
+            </span>
           </p>
           <p className="mt-auto flex items-center gap-1 pt-1 text-label-medium text-on-surface-variant">
             <Icon name="music_note" className="text-[16px]" />
-            {count} {count === 1 ? "cançó" : "cançons"}
+            {count} {t(count === 1 ? "library.songOne" : "library.songMany")}
           </p>
         </div>
       </Link>

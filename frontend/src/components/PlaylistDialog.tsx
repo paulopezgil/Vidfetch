@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { UserPlaylist } from "../types/v2";
 import { createUserPlaylist, updateUserPlaylist } from "../lib/api";
+import { useI18n } from "../i18n";
 import Button from "./Button";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
@@ -44,6 +45,7 @@ export default function PlaylistDialog({
   onClose,
   onSaved,
 }: PlaylistDialogProps) {
+  const { t } = useI18n();
   const headingId = useId();
   const errorId = useId();
 
@@ -128,17 +130,15 @@ export default function PlaylistDialog({
     if (busy) return;
 
     if (!trimmedName) {
-      setError("Cal un nom per a la llista.");
+      setError(t("playlistDialog.nameRequired"));
       return;
     }
     if (trimmedName.length > NAME_MAX) {
-      setError(`El nom no pot superar els ${NAME_MAX} caràcters.`);
+      setError(t("common.nameTooLong", { max: NAME_MAX }));
       return;
     }
     if (trimmedDescription.length > DESCRIPTION_MAX) {
-      setError(
-        `La descripció no pot superar els ${DESCRIPTION_MAX} caràcters.`,
-      );
+      setError(t("playlistDialog.descriptionTooLong", { max: DESCRIPTION_MAX }));
       return;
     }
 
@@ -177,7 +177,7 @@ export default function PlaylistDialog({
       setError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut desar la llista de reproducció.",
+          : t("playlistDialog.saveFailed"),
       );
     } finally {
       setBusy(false);
@@ -204,15 +204,15 @@ export default function PlaylistDialog({
           <div className="flex items-start justify-between gap-2 px-6 pt-5">
             <div className="min-w-0">
               <h2 id={headingId} className="text-headline-small">
-                {editing ? "Edita la llista" : "Crea una llista"}
+                {editing ? t("playlistDialog.editTitle") : t("playlistDialog.createTitle")}
               </h2>
               <p className="mt-0.5 text-body-small text-on-surface-variant">
                 {editing
-                  ? "Actualitza el nom i la descripció."
-                  : "Posa un nom a la llista. Després hi pots afegir cançons."}
+                  ? t("playlistDialog.editBody")
+                  : t("playlistDialog.createBody")}
               </p>
             </div>
-            <IconButton label="Tanca" onClick={requestClose} disabled={busy}>
+            <IconButton label={t("common.close")} onClick={requestClose} disabled={busy}>
               <Icon name="close" className="text-[20px]" />
             </IconButton>
           </div>
@@ -220,7 +220,7 @@ export default function PlaylistDialog({
           <div className="space-y-4 px-6 pb-2 pt-5">
             <TextField
               id="playlist-name"
-              label="Nom"
+              label={t("playlistDialog.name")}
               value={name}
               maxLength={NAME_MAX}
               disabled={busy}
@@ -231,7 +231,7 @@ export default function PlaylistDialog({
 
             <TextArea
               id="playlist-description"
-              label="Descripció (opcional)"
+              label={t("playlistDialog.description")}
               value={description}
               maxLength={DESCRIPTION_MAX}
               disabled={busy}
@@ -258,11 +258,11 @@ export default function PlaylistDialog({
               onClick={requestClose}
               disabled={busy}
             >
-              Cancel·la
+              {t("common.cancel")}
             </Button>
             <Button type="submit" variant="filled" disabled={busy}>
               {busy ? <Spinner className="text-[18px]" /> : null}
-              {editing ? "Desa" : "Crea"}
+              {editing ? t("common.save") : t("common.create")}
             </Button>
           </div>
         </form>

@@ -1,5 +1,8 @@
 export type OperationType = "video" | "playlist" | "playlist_item";
 export type FormatName =
+  | "min"
+  | "normal"
+  | "max"
   | "best"
   | "2160p"
   | "1440p"

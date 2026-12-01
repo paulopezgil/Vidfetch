@@ -34,6 +34,20 @@ from .core.db import create_pool
 from .services.storage import Storage
 from .services.worker import Worker
 
+# A browser chunked downloader reads these off the media response. Without
+# ``expose_headers`` the CORS middleware hides them from cross-origin
+# ``fetch()`` callers (Vercel frontend, VPS backend), so progress, total size
+# and range bookkeeping would be invisible. ``allow_headers=["*"]`` already
+# lets the client send ``Range`` on the request side.
+EXPOSED_RESPONSE_HEADERS = [
+    "Accept-Ranges",
+    "Content-Disposition",
+    "Content-Length",
+    "Content-Range",
+    "ETag",
+    "Last-Modified",
+]
+
 
 def _create_lifespan(resolved: Settings):
     @asynccontextmanager
@@ -112,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=not wildcard,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=EXPOSED_RESPONSE_HEADERS,
     )
 
     app.include_router(health.router)

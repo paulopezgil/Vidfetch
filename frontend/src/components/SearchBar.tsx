@@ -1,4 +1,5 @@
 import type { FormEvent } from "react";
+import { useI18n } from "../i18n";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
 
@@ -10,6 +11,8 @@ interface SearchBarProps {
   label: string;
   submitLabel?: string;
   submitIcon?: string;
+  /** Mirror a directional submit icon in RTL (e.g. `arrow_forward`). */
+  mirrorSubmitIcon?: boolean;
   loading?: boolean;
   error?: boolean;
   describedBy?: string;
@@ -25,14 +28,18 @@ export default function SearchBar({
   onSubmit,
   placeholder,
   label,
-  submitLabel = "Envia",
+  submitLabel,
   submitIcon = "arrow_forward",
+  mirrorSubmitIcon = true,
   loading = false,
   error = false,
   describedBy,
   className = "",
   autoFocus = false,
 }: SearchBarProps) {
+  const { t } = useI18n();
+  const resolvedSubmitLabel = submitLabel ?? t("search.submit");
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     onSubmit?.();
@@ -42,7 +49,7 @@ export default function SearchBar({
     <form
       onSubmit={handleSubmit}
       role="search"
-      className={`flex h-14 items-center gap-2 rounded-full bg-surface-container-high pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-primary ${className}`}
+      className={`flex h-14 items-center gap-2 rounded-full bg-surface-container-high ps-4 pe-1.5 focus-within:ring-2 focus-within:ring-primary ${className}`}
     >
       <Icon name="search" className="text-[24px] shrink-0 text-on-surface-variant" />
       <input
@@ -59,12 +66,14 @@ export default function SearchBar({
       <IconButton
         type="submit"
         variant="filled"
-        label={submitLabel}
+        label={resolvedSubmitLabel}
         disabled={loading}
       >
         <Icon
           name={loading ? "progress_activity" : submitIcon}
-          className={`text-[24px] ${loading ? "animate-spin" : ""}`}
+          className={`text-[24px] ${loading ? "animate-spin" : ""} ${
+            !loading && mirrorSubmitIcon ? "rtl:-scale-x-100" : ""
+          }`}
         />
       </IconButton>
     </form>

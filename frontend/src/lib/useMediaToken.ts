@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaToken } from "../types/v2";
 import { getMediaToken } from "./api";
+import { translate } from "../i18n";
 
 export interface MediaTokenHandle {
   token: MediaToken | null;
@@ -45,7 +46,7 @@ export function useMediaToken(
         setError(
           e instanceof Error
             ? e.message
-            : "No s’ha pogut obrir el fitxer multimèdia.",
+            : translate("media.openFailed"),
         );
       }
       return null;

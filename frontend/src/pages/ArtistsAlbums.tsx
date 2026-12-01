@@ -2,12 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Track } from "../types/v2";
 import { formatDuration } from "../lib";
-import {
-  getMediaToken,
-  listTracks,
-  triggerDownload,
-  withDownloadFlag,
-} from "../lib/api";
+import { useI18n } from "../i18n";
+import { getMediaToken, listTracks } from "../lib/api";
 import Card from "../components/Card";
 import EmptyState from "../components/EmptyState";
 import ErrorBanner from "../components/ErrorBanner";
@@ -26,7 +22,9 @@ import TrackEditDialog from "../components/TrackEditDialog";
 import { useToast } from "../components/Toast";
 import { usePlayer } from "../player/PlayerProvider";
 import { useMediaToken } from "../lib/useMediaToken";
-import { mediaTypeFor } from "../lib/trackDisplay";
+import { extensionOf, mediaTypeFor } from "../lib/trackDisplay";
+import { startDeviceTransfer } from "../downloads/transfers";
+import TransferProgressInline from "../components/TransferProgressInline";
 import { useImageCache } from "../offline/images";
 
 type GroupTab = "artists" | "albums";
@@ -39,12 +37,23 @@ interface Group {
 const TRACK_LIMIT = 200;
 
 const tabOptions = [
-  { value: "artists", label: "Artistes", icon: "person" },
-  { value: "albums", label: "Àlbums", icon: "album" },
-];
+  { value: "artists", labelKey: "library.artists", icon: "person" },
+  { value: "albums", labelKey: "library.albums", icon: "album" },
+] as const;
 
-const UNKNOWN_ARTIST = "Artista desconegut";
-const UNKNOWN_ALBUM = "Àlbum desconegut";
+// Stable sentinels for the fallback bucket: the displayed label is translated
+// at render time, but grouping and drill-down selection stay locale-neutral.
+const UNKNOWN_ARTIST = "__unknown_artist__";
+const UNKNOWN_ALBUM = "__unknown_album__";
+
+function groupLabel(
+  name: string,
+  t: (key: "artists.unknownArtist" | "artists.unknownAlbum") => string,
+): string {
+  if (name === UNKNOWN_ARTIST) return t("artists.unknownArtist");
+  if (name === UNKNOWN_ALBUM) return t("artists.unknownAlbum");
+  return name;
+}
 
 /**
  * Group tracks by a trimmed metadata field, folding blank values into the
@@ -82,6 +91,7 @@ export default function ArtistsAlbums({
   /** Renders inside the Biblioteca hub, which owns the section switch. */
   embedded?: boolean;
 }) {
+  const { t } = useI18n();
   const [tracks, setTracks] = useState<Track[]>([]);
   const [tab, setTab] = useState<GroupTab>(initialTab);
   const [selected, setSelected] = useState<string | null>(null);
@@ -116,12 +126,12 @@ export default function ArtistsAlbums({
       setError(null);
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "No s’han pogut carregar les cançons.",
+        e instanceof Error ? e.message : t("artists.loadFailed"),
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refresh();
@@ -165,9 +175,9 @@ export default function ArtistsAlbums({
       setTracks((prev) =>
         prev.map((track) => (track.id === updated.id ? updated : track)),
       );
-      toast("Cançó actualitzada", "success");
+      toast(t("library.trackUpdated"), "success");
     },
-    [toast],
+    [t, toast],
   );
 
   const handleGroupApplied = useCallback(
@@ -176,15 +186,15 @@ export default function ArtistsAlbums({
       // copies; a partial failure still refreshes what did save. The refresh
       // is silent so the dialog never unmounts mid-retry.
       void refresh({ silent: true });
-      if (failed === 0) toast("Canvis aplicats", "success");
+      if (failed === 0) toast(t("artists.applied"), "success");
     },
-    [refresh, toast],
+    [refresh, t, toast],
   );
 
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-3 py-20 text-body-medium text-on-surface-variant">
-        <Spinner /> S’està carregant la música…
+        <Spinner /> {t("artists.loading")}
       </div>
     );
   }
@@ -200,16 +210,19 @@ export default function ArtistsAlbums({
       {!error && tracks.length === 0 ? (
         <EmptyState
           icon="library_music"
-          title="Encara no hi ha artistes ni àlbums"
-          description="Les cançons descarregades apareixeran aquí, agrupades per artista i àlbum."
+          title={t("artists.emptyTitle")}
+          description={t("artists.emptyBody")}
         />
       ) : null}
 
       {!error && tracks.length > 0 && filteredTracks.length === 0 ? (
         <EmptyState
           icon="search_off"
-          title="Cap resultat per a la cerca"
-          description={`No hi ha cap cançó que coincideixi amb «${query}». Prova un altre terme o neteja la cerca.`}
+          title={t("library.searchEmptyTitle")}
+          description={t("library.searchEmptyBody", {
+            item: t("library.songOne"),
+            query,
+          })}
         />
       ) : null}
 
@@ -218,10 +231,14 @@ export default function ArtistsAlbums({
           {!embedded ? (
             <div className="px-1">
               <SegmentedButton
-                options={tabOptions}
+                options={tabOptions.map((option) => ({
+                  value: option.value,
+                  label: t(option.labelKey),
+                  icon: option.icon,
+                }))}
                 value={tab}
                 onChange={changeTab}
-                label="Agrupa la música per"
+                label={t("artists.groupBy")}
               />
             </div>
           ) : null}
@@ -235,32 +252,41 @@ export default function ArtistsAlbums({
                 <IconButton
                   label={
                     tab === "artists"
-                      ? "Torna als artistes"
-                      : "Torna als àlbums"
+                      ? t("artists.backToArtists")
+                      : t("artists.backToAlbums")
                   }
                   onClick={() => setSelected(null)}
                 >
-                  <Icon name="arrow_back" className="text-[20px]" />
+                  <Icon
+                    name="arrow_back"
+                    className="text-[20px] rtl:-scale-x-100"
+                  />
                 </IconButton>
                 <div className="min-w-0 flex-1">
                   <h2
                     id="group-heading"
                     className="truncate text-title-large text-on-surface"
                   >
-                    {selectedGroup.name}
+                    {groupLabel(selectedGroup.name, t)}
                   </h2>
                   <p className="text-body-small text-on-surface-variant">
                     {selectedGroup.tracks.length}{" "}
-                    {selectedGroup.tracks.length === 1 ? "cançó" : "cançons"}
+                    {t(
+                      selectedGroup.tracks.length === 1
+                        ? "library.songOne"
+                        : "library.songMany",
+                    )}
                   </p>
                 </div>
                 <Menu
-                  label="Més accions"
+                  label={t("common.moreActions")}
                   actions={[
                     {
                       id: "edit-group",
                       label:
-                        tab === "albums" ? "Edita l’àlbum" : "Edita el grup",
+                        tab === "albums"
+                          ? t("artists.editAlbum")
+                          : t("artists.editGroup"),
                       icon: "edit",
                       onSelect: () =>
                         setEditingGroup({
@@ -299,7 +325,9 @@ export default function ArtistsAlbums({
                   id="group-grid-heading"
                   className="text-title-medium text-on-surface"
                 >
-                  {tab === "artists" ? "Artistes" : "Àlbums"}
+                  {tab === "artists"
+                    ? t("library.artists")
+                    : t("library.albums")}
                 </h2>
                 <span className="text-label-medium text-on-surface-variant">
                   {groups.length}
@@ -349,6 +377,7 @@ function GroupCard({
   variant: GroupTab;
   onSelect: () => void;
 }) {
+  const { t } = useI18n();
   const count = group.tracks.length;
 
   return (
@@ -364,10 +393,10 @@ function GroupCard({
         <GroupArtwork group={group} variant={variant} />
         <span className="min-w-0 self-stretch">
           <span className="block truncate text-title-small text-on-surface">
-            {group.name}
+            {groupLabel(group.name, t)}
           </span>
           <span className="mt-0.5 block text-label-medium text-on-surface-variant">
-            {count} {count === 1 ? "cançó" : "cançons"}
+            {count} {t(count === 1 ? "library.songOne" : "library.songMany")}
           </span>
         </span>
       </button>
@@ -452,8 +481,8 @@ function VinylArtwork({ src }: { src: string | null }) {
       )}
       {/* Vinyl grooves plus a center label and spindle hole. */}
       <span className="pointer-events-none absolute inset-[8%] rounded-full border border-on-surface/10" />
-      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[26%] w-[26%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-container/95 ring-1 ring-outline-variant" />
-      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[7%] w-[7%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-on-primary-container/60" />
+      <span className="pointer-events-none absolute start-1/2 top-1/2 h-[26%] w-[26%] -translate-x-1/2 -translate-y-1/2 rtl:translate-x-1/2 rounded-full bg-primary-container/95 ring-1 ring-outline-variant" />
+      <span className="pointer-events-none absolute start-1/2 top-1/2 h-[7%] w-[7%] -translate-x-1/2 -translate-y-1/2 rtl:translate-x-1/2 rounded-full bg-on-primary-container/60" />
     </span>
   );
 }
@@ -469,6 +498,7 @@ function TrackRow({
 }) {
   const { current, isPlaying, playTrack, togglePlay } = usePlayer();
   const toast = useToast();
+  const { t } = useI18n();
   // Only ask for a token when the track has neither signed artwork URL nor a
   // thumbnail path; the API now sends `thumbnail_url` for ready tracks.
   const { token } = useMediaToken(
@@ -495,15 +525,20 @@ function TrackRow({
     try {
       const fresh = await getMediaToken(track.asset_id);
       if (!fresh?.url) {
-        toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
+        toast(t("transfers.prepareFailed"), "error");
         return;
       }
-      triggerDownload(withDownloadFlag(fresh.url));
+      startDeviceTransfer({
+        assetId: track.asset_id,
+        title: track.title,
+        extension: extensionOf(track),
+        kind: mediaType,
+      });
     } catch (e) {
       toast(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut preparar el fitxer per descarregar.",
+          : t("transfers.prepareFailed"),
         "error",
       );
     } finally {
@@ -530,7 +565,7 @@ function TrackRow({
           {active ? <NowPlayingIndicator /> : null}
         </div>
         <p className="mt-0.5 truncate text-body-small text-on-surface-variant">
-          {credit || "Artista desconegut"}
+          {credit || t("artists.unknownArtist")}
           {duration ? ` · ${duration}` : ""}
         </p>
       </div>
@@ -538,7 +573,7 @@ function TrackRow({
         <div className="flex min-w-0 items-center gap-1.5">
           <IconButton
             variant={playing ? "filled" : "tonal"}
-            label={playing ? "Pausa" : "Reprodueix"}
+            label={playing ? t("common.pause") : t("common.play")}
             onClick={() => (active ? togglePlay() : playTrack(track, queue))}
           >
             <Icon
@@ -556,13 +591,13 @@ function TrackRow({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Menu
-            label="Més accions"
+            label={t("common.moreActions")}
             actions={[
               ...(!isImage
                 ? [
                     {
                       id: "download",
-                      label: "Descarrega el fitxer",
+                      label: t("common.downloadFile"),
                       icon: "download",
                       onSelect: () => void handleDownload(),
                     },
@@ -570,7 +605,7 @@ function TrackRow({
                 : []),
               {
                 id: "edit",
-                label: "Edita els detalls",
+                label: t("common.editDetails"),
                 icon: "edit",
                 onSelect: onEdit,
               },
@@ -578,6 +613,7 @@ function TrackRow({
           />
         </div>
       </div>
+      <TransferProgressInline assetId={track.asset_id} />
     </div>
   );
 }

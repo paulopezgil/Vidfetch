@@ -2,15 +2,17 @@ import { NavLink } from "react-router-dom";
 import Icon from "./Icon";
 import { destinationsFor } from "../navigation";
 import { useAuth } from "../auth/AuthProvider";
+import { useI18n } from "../i18n";
 
 /** Material 3 navigation bar for compact windows. */
 export default function NavigationBar() {
   const { profile } = useAuth();
+  const { t } = useI18n();
   const destinations = destinationsFor(profile?.app_role === "admin");
 
   return (
     <nav
-      aria-label="Navegació principal"
+      aria-label={t("nav.main")}
       className="flex h-[calc(6rem+env(safe-area-inset-bottom))] shrink-0 items-stretch border-t border-outline-variant bg-surface-container pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {destinations.map((destination) => (
@@ -18,7 +20,7 @@ export default function NavigationBar() {
           key={destination.to}
           to={destination.to}
           end={destination.end}
-          title={destination.label}
+          title={t(destination.labelKey)}
           className="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 py-3 text-label-medium"
         >
           {({ isActive }) => (
@@ -43,7 +45,7 @@ export default function NavigationBar() {
                     : "text-on-surface-variant"
                 }`}
               >
-                {destination.label}
+                {t(destination.labelKey)}
               </span>
             </>
           )}

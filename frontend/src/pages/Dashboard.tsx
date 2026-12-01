@@ -4,11 +4,14 @@ import type { DownloadJob, MediaInfo } from "../types/v2";
 import { getInfo } from "../lib/api";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
+import PlatformBadges from "../components/PlatformBadges";
 import JobCard from "../components/JobCard";
 import EmptyState from "../components/EmptyState";
 import Spinner from "../components/Spinner";
+import TransferPanel from "../components/TransferPanel";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
+import { useI18n } from "../i18n";
 
 /** Show finished jobs for this long after they reach a terminal state. */
 const RECENT_WINDOW_MS = 10 * 60 * 1000;
@@ -51,6 +54,7 @@ function newIdempotencyKey(): string {
 
 export default function Dashboard() {
   const toast = useToast();
+  const { t } = useI18n();
   const { activeJobs, finishedJobs, createJob, cancelJob } = useDownloads();
   const [info, setInfo] = useState<InfoResult | null>(null);
   const [infoLoading, setInfoLoading] = useState(false);
@@ -84,12 +88,12 @@ export default function Dashboard() {
       setInfo(toInfoResult(result));
     } catch (e) {
       setInfoError(
-        e instanceof Error ? e.message : "No s’ha pogut obtenir la informació.",
+        e instanceof Error ? e.message : t("dashboard.infoFailed"),
       );
     } finally {
       setInfoLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const handleDownload = useCallback(
     async (opts: {
@@ -107,17 +111,17 @@ export default function Dashboard() {
           embed_subs: opts.embed_subs,
           idempotency_key: newIdempotencyKey(),
         });
-        toast("Descàrrega iniciada", "info");
+        toast(t("dashboard.downloadStarted"), "info");
       } catch (e) {
         toast(
-          e instanceof Error ? e.message : "No s’ha pogut iniciar la descàrrega",
+          e instanceof Error ? e.message : t("dashboard.downloadFailed"),
           "error",
         );
       } finally {
         setSubmitting(false);
       }
     },
-    [submittedUrl, createJob, toast],
+    [submittedUrl, createJob, toast, t],
   );
 
   const handleCancel = useCallback(
@@ -126,12 +130,12 @@ export default function Dashboard() {
         await cancelJob(jobId);
       } catch (e) {
         toast(
-          e instanceof Error ? e.message : "No s’ha pogut cancel·lar la descàrrega",
+          e instanceof Error ? e.message : t("dashboard.cancelFailed"),
           "error",
         );
       }
     },
-    [cancelJob, toast],
+    [cancelJob, toast, t],
   );
 
   return (
@@ -140,7 +144,7 @@ export default function Dashboard() {
 
       {infoLoading ? (
         <div className="flex items-center justify-center gap-3 py-10 text-body-medium text-on-surface-variant">
-          <Spinner /> Obtenint informació…
+          <Spinner /> {t("dashboard.fetching")}
         </div>
       ) : info ? (
         <InfoPreview
@@ -151,14 +155,26 @@ export default function Dashboard() {
       ) : !infoError ? (
         <EmptyState
           icon="link"
-          title="Encara no hi ha res per previsualitzar"
-          description="Enganxa una URL de vídeo o de llista de reproducció a dalt per revisar-ne els detalls abans de descarregar."
+          title={t("dashboard.emptyTitle")}
+          description={t("dashboard.emptyBody")}
         />
       ) : null}
 
+      <TransferPanel />
+
+      <section aria-labelledby="platforms-heading" className="space-y-2">
+        <h2 id="platforms-heading" className="text-title-medium text-on-surface">
+          {t("dashboard.platforms")}
+        </h2>
+        <PlatformBadges />
+        <p className="text-body-small text-on-surface-variant">
+          {t("dashboard.platformsHelp")}
+        </p>
+      </section>
+
       <section className="space-y-3">
         <h2 className="text-title-medium text-on-surface">
-          Descàrregues actives
+          {t("dashboard.activeDownloads")}
         </h2>
         {activeJobs.length > 0 ? (
           <div className="space-y-3">
@@ -168,7 +184,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <p className="text-body-medium text-on-surface-variant">
-            No hi ha cap descàrrega activa.
+            {t("dashboard.noActive")}
           </p>
         )}
       </section>
@@ -176,7 +192,7 @@ export default function Dashboard() {
       {failedJobs.length > 0 ? (
         <section className="space-y-3">
           <h2 className="text-title-medium text-on-surface">
-            Descàrregues fallides
+            {t("dashboard.failedDownloads")}
           </h2>
           <div className="space-y-3">
             {failedJobs.map((job) => (
@@ -189,7 +205,7 @@ export default function Dashboard() {
       {recentFinished.length > 0 ? (
         <section className="space-y-3">
           <h2 className="text-title-medium text-on-surface">
-            Acabades fa poc
+            {t("dashboard.recentlyFinished")}
           </h2>
           <div className="space-y-3">
             {recentFinished.map((job) => (

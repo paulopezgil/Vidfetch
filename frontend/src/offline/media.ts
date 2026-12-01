@@ -1,5 +1,15 @@
 import { useSyncExternalStore } from "react";
-import { getMediaToken } from "../lib/api";
+import {
+  enqueueTransfer,
+  getTransfer,
+  registerTransferSink,
+  getTransfersSnapshot,
+  subscribeTransfers,
+  TransferSinkError,
+  type TransferItem,
+  type TransferKind,
+  type TransferSinkContext,
+} from "../downloads/transfers";
 import {
   listMediaEntries,
   putMediaEntry,
@@ -8,6 +18,7 @@ import {
 } from "./db";
 import { cacheImageUrl } from "./images";
 import { requestPersistentStorageOnce } from "./storage";
+import { translate } from "../i18n";
 
 /**
  * Local media cache.
@@ -25,21 +36,22 @@ export const MEDIA_CACHE_NAME = "vidfetch-media-v1";
 /** Synthetic Cache Storage path, one entry per asset. */
 export const MEDIA_KEY_PREFIX = "/__vidfetch_offline__/media/";
 
-/** At most two transfers run at once, so parallel jobs stay polite. */
-const MAX_CONCURRENT_SAVES = 2;
+function storageUnavailableMessage(): string {
+  return translate("offline.storageUnavailable");
+}
 
-const STORAGE_UNAVAILABLE =
-  "Aquest navegador no permet desar mitjans per a escoltar sense connexió.";
-
-const SAVE_FAILED = "No s’ha pogut desar el fitxer per a escoltar sense connexió.";
+function saveFailedMessage(): string {
+  return translate("offline.saveFailed");
+}
 
 /**
  * Shown when the browser refuses a media copy for lack of space.
  *
  * The cloud copy stays untouched: only the local transfer is abandoned.
  */
-export const QUOTA_EXCEEDED_MESSAGE =
-  "No hi ha prou espai al dispositiu per desar aquesta cançó sense connexió.";
+export function quotaExceededMessage(): string {
+  return translate("offline.quotaExceeded");
+}
 
 /** Normalize the different quota error shapes across browsers. */
 function isQuotaError(error: unknown): boolean {
@@ -119,13 +131,33 @@ function update(patch: Partial<OfflineMediaStatus>): void {
   emit();
 }
 
-function setSaving(assetId: string, saving: boolean): void {
-  const next = new Set(status.saving);
-  if (saving) next.add(assetId);
-  else next.delete(assetId);
-  if (next.size === status.saving.size) return;
+/**
+ * Mirror the transfer queue into the legacy `saving` set.
+ *
+ * The offline control and the dashboard panel then agree on what is in flight
+ * without either of them owning a second queue.
+ */
+function syncSaving(items: readonly TransferItem[]): void {
+  const next = new Set<string>();
+  for (const item of items) {
+    if (
+      item.destination === "offline" &&
+      (item.status === "queued" || item.status === "downloading")
+    ) {
+      next.add(item.assetId);
+    }
+  }
+  if (
+    next.size === status.saving.size &&
+    [...next].every((assetId) => status.saving.has(assetId))
+  ) {
+    return;
+  }
   update({ saving: next });
 }
+
+// The engine notifies without arguments; read the settled snapshot instead.
+subscribeTransfers(() => syncSaving(getTransfersSnapshot().items));
 
 function recordError(assetId: string, message: string): void {
   update({ errors: { ...status.errors, [assetId]: message } });
@@ -259,32 +291,6 @@ export async function getOfflineMediaBlob(
   }
 }
 
-interface SaveTask {
-  assetId: string;
-  resolve: (ok: boolean) => void;
-}
-
-const queue: SaveTask[] = [];
-const inFlight = new Map<string, Promise<boolean>>();
-let activeSaves = 0;
-
-function pump(): void {
-  while (activeSaves < MAX_CONCURRENT_SAVES && queue.length > 0) {
-    const task = queue.shift();
-    if (!task) return;
-    activeSaves += 1;
-    void transfer(task)
-      .catch(() => false)
-      .then((ok) => {
-        task.resolve(ok);
-      })
-      .finally(() => {
-        activeSaves -= 1;
-        pump();
-      });
-  }
-}
-
 /**
  * Delete a Cache Storage entry that was written only partially.
  *
@@ -311,31 +317,28 @@ async function rollbackMediaCopy(assetId: string): Promise<void> {
   }
 }
 
-async function transfer(task: SaveTask): Promise<boolean> {
-  const { assetId } = task;
+/**
+ * Store an assembled blob in Cache Storage and index it.
+ *
+ * This is the offline destination of the transfer queue: the network and the
+ * progress UI live in `downloads/transfers`, while the durable copy, quota
+ * mapping, rollback and persistence request stay here.
+ */
+async function storeOfflineCopy(
+  blob: Blob,
+  context: TransferSinkContext,
+): Promise<void> {
+  const { assetId, token } = context;
   let cacheAttempted = false;
 
+  // Warm the artwork cache alongside the media transfer, so a saved song still
+  // shows its cover offline. A thumbnail failure never aborts the copy.
+  if (token.thumbnail_url) {
+    void cacheImageUrl(token.thumbnail_url);
+  }
+
   try {
-    const token = await getMediaToken(assetId);
-    if (!token?.url) throw new Error(SAVE_FAILED);
-
-    // Warm the artwork cache alongside the media transfer, so a saved song
-    // still shows its cover offline. Never let a thumbnail failure abort the
-    // audio/video copy.
-    if (token.thumbnail_url) {
-      void cacheImageUrl(token.thumbnail_url);
-    }
-
-    const response = await fetch(token.url, {
-      credentials: "omit",
-      cache: "no-store",
-    });
-    if (!response.ok) throw new Error(SAVE_FAILED);
-
-    const blob = await response.blob();
-    if (blob.size <= 0) throw new Error(SAVE_FAILED);
-
-    const mime = blob.type || "audio/mpeg";
+    const mime = context.mime || blob.type || "audio/mpeg";
     const cache = await caches.open(MEDIA_CACHE_NAME);
     cacheAttempted = true;
     await cache.put(
@@ -357,14 +360,13 @@ async function transfer(task: SaveTask): Promise<boolean> {
     const stored = await putMediaEntry(entry);
     if (!stored) {
       // Keep the two stores consistent: no metadata means no copy.
-      throw new Error(STORAGE_UNAVAILABLE);
+      throw new TransferSinkError(storageUnavailableMessage());
     }
 
     adoptEntry(entry);
     clearError(assetId);
     // First successful copy: ask the browser to keep it across eviction.
     void requestPersistentStorageOnce();
-    return true;
   } catch (error) {
     const quota = isQuotaError(error);
     if (cacheAttempted || quota) {
@@ -373,25 +375,39 @@ async function transfer(task: SaveTask): Promise<boolean> {
     }
     const message =
       quota
-        ? QUOTA_EXCEEDED_MESSAGE
-        : error instanceof Error && error.message
+        ? quotaExceededMessage()
+        : error instanceof TransferSinkError
           ? error.message
-          : SAVE_FAILED;
+          : saveFailedMessage();
     recordError(assetId, message);
-    return false;
-  } finally {
-    setSaving(assetId, false);
+    throw new TransferSinkError(message);
   }
+}
+
+registerTransferSink("offline", storeOfflineCopy);
+
+/** In-flight saves per asset, so repeated taps share one promise. */
+const inFlight = new Map<string, Promise<boolean>>();
+
+/** Optional display metadata for a queued offline copy. */
+export interface OfflineSaveMeta {
+  title?: string;
+  kind?: TransferKind;
+  extension?: string | null;
 }
 
 /**
  * Copy an asset into the local media cache.
  *
  * Resolves `true` when a copy exists at the end (including one that was
- * already saved), `false` when the transfer failed. At most two transfers run
- * at once; repeated calls for the same asset share one transfer.
+ * already saved), `false` when the transfer failed. The network side is the
+ * shared chunked transfer queue, so the dashboard shows real progress; at most
+ * two transfers run at once and repeated calls for one asset share a promise.
  */
-export function saveOfflineMedia(assetId: string): Promise<boolean> {
+export function saveOfflineMedia(
+  assetId: string,
+  meta: OfflineSaveMeta = {},
+): Promise<boolean> {
   if (!assetId) return Promise.resolve(false);
 
   const running = inFlight.get(assetId);
@@ -400,7 +416,7 @@ export function saveOfflineMedia(assetId: string): Promise<boolean> {
 
   const promise = (async (): Promise<boolean> => {
     if (!storageAvailable()) {
-      recordError(assetId, STORAGE_UNAVAILABLE);
+      recordError(assetId, storageUnavailableMessage());
       return false;
     }
     // index may still be loading; never download a copy we already hold.
@@ -410,11 +426,20 @@ export function saveOfflineMedia(assetId: string): Promise<boolean> {
       return true;
     }
 
-    setSaving(assetId, true);
-    return new Promise<boolean>((resolve) => {
-      queue.push({ assetId, resolve });
-      pump();
+    const handle = enqueueTransfer({
+      assetId,
+      title: meta.title ?? translate("transfers.defaultTitle"),
+      destination: "offline",
+      kind: meta.kind ?? "audio",
+      extension: meta.extension ?? null,
     });
+    const result = await handle.promise;
+    if (result.ok) return true;
+    if (!result.cancelled) {
+      const transferError = getTransfer(assetId, "offline")?.error;
+      recordError(assetId, transferError ?? saveFailedMessage());
+    }
+    return false;
   })();
 
   inFlight.set(assetId, promise);

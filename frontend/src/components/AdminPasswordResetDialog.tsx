@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { AdminUser } from "../types/auth";
 import { resetUserPassword } from "../lib/api";
+import { useI18n } from "../i18n";
 import Button from "./Button";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
@@ -113,6 +114,7 @@ export default function AdminPasswordResetDialog({
   onClose,
   onReset,
 }: AdminPasswordResetDialogProps) {
+  const { t } = useI18n();
   const titleId = useId();
   const descriptionId = useId();
   const fieldId = useId();
@@ -198,9 +200,7 @@ export default function AdminPasswordResetDialog({
     const frame = window.requestAnimationFrame(() => {
       if (result) {
         dialogRef.current
-          ?.querySelector<HTMLButtonElement>(
-            'button[aria-label="Copia la contrasenya"]',
-          )
+          ?.querySelector<HTMLButtonElement>("button[data-copy]")
           ?.focus();
       } else {
         dialogRef.current?.querySelector<HTMLInputElement>("input")?.focus();
@@ -225,9 +225,7 @@ export default function AdminPasswordResetDialog({
       generated = null;
     }
     if (!generated) {
-      setError(
-        "Aquest navegador no permet generar una contrasenya segura. Escriu-ne una manualment.",
-      );
+      setError(t("adminReset.generateFailed"));
       return;
     }
     setPassword(generated);
@@ -245,13 +243,13 @@ export default function AdminPasswordResetDialog({
     setError(null);
     if (password.length < MIN_PASSWORD_LENGTH) {
       setFieldError(
-        `La contrasenya ha de tenir com a mínim ${MIN_PASSWORD_LENGTH} caràcters.`,
+        t("adminReset.minError", { min: MIN_PASSWORD_LENGTH }),
       );
       return;
     }
     if (password.length > MAX_PASSWORD_LENGTH) {
       setFieldError(
-        `La contrasenya no pot superar els ${MAX_PASSWORD_LENGTH} caràcters.`,
+        t("adminReset.maxError", { max: MAX_PASSWORD_LENGTH }),
       );
       return;
     }
@@ -267,7 +265,7 @@ export default function AdminPasswordResetDialog({
       setError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut restablir la contrasenya.",
+          : t("adminReset.resetFailed"),
       );
     } finally {
       setSubmitting(false);
@@ -293,16 +291,14 @@ export default function AdminPasswordResetDialog({
         setCopied(true);
       } catch {
         setCopied(false);
-        setCopyError(
-          "No s’ha pogut copiar automàticament. Selecciona la contrasenya i copia-la manualment.",
-        );
+        setCopyError(t("adminReset.copyFailed"));
       }
     }
   }
 
   const description = result
-    ? `La contrasenya temporal de ${user.email} només es mostra una vegada.`
-    : `Restableixes la contrasenya de ${user.email}. Totes les seves sessions s’hauran de tancar.`;
+    ? t("adminReset.descriptionDone", { email: user.email })
+    : t("adminReset.descriptionReset", { email: user.email });
 
   return (
     <div
@@ -323,7 +319,9 @@ export default function AdminPasswordResetDialog({
         <div className="flex items-start gap-2 px-6 pt-5">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-headline-small">
-              {result ? "Contrasenya restablerta" : "Restableix la contrasenya"}
+              {result
+                ? t("adminReset.titleDone")
+                : t("adminReset.titleReset")}
             </h2>
             <p
               id={descriptionId}
@@ -333,7 +331,7 @@ export default function AdminPasswordResetDialog({
             </p>
           </div>
           <IconButton
-            label="Tanca"
+            label={t("common.close")}
             onClick={requestClose}
             disabled={submitting}
           >
@@ -345,7 +343,7 @@ export default function AdminPasswordResetDialog({
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-5">
               <p className="text-label-large text-on-surface-variant">
-                Contrasenya temporal
+                {t("adminReset.temporaryPassword")}
               </p>
               <code className="mt-2 block select-all break-all rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-body-large text-on-surface">
                 {result}
@@ -364,28 +362,29 @@ export default function AdminPasswordResetDialog({
                 <Button
                   variant="tonal"
                   size="sm"
-                  aria-label="Copia la contrasenya"
+                  aria-label={t("adminReset.copyAria")}
+                  data-copy
                   onClick={() => void handleCopy()}
                 >
                   <Icon
                     name={copied ? "check" : "content_copy"}
                     className="text-[18px]"
                   />
-                  {copied ? "Copiat" : "Copia"}
+                  {copied ? t("adminReset.copied") : t("adminReset.copy")}
                 </Button>
               </div>
 
               <div className="mt-4 flex items-start gap-3 rounded-md bg-warning-container p-3 text-on-warning-container">
                 <Icon name="warning" className="shrink-0 text-[20px]" />
                 <p className="text-body-small">
-                  No es tornarà a mostrar. Desa-la ara en un lloc segur.
+                  {t("adminReset.warningOneTime")}
                 </p>
               </div>
             </div>
 
             <div className="flex justify-end gap-2 px-6 pb-6 pt-4">
               <Button variant="filled" onClick={requestClose}>
-                Fet
+                {t("common.done")}
               </Button>
             </div>
           </>
@@ -399,15 +398,15 @@ export default function AdminPasswordResetDialog({
               <div className="flex items-start gap-3 rounded-md bg-warning-container p-3 text-on-warning-container">
                 <Icon name="warning" className="shrink-0 text-[20px]" />
                 <p className="text-body-small">
-                  En restablir-la, es tancaran{" "}
-                  <strong>totes les sessions</strong> d’aquest compte. La
-                  contrasenya només es mostrarà una vegada.
+                  {t("adminReset.warningSessionsPrefix")}
+                  <strong>{t("adminReset.warningSessionsBold")}</strong>
+                  {t("adminReset.warningSessionsSuffix")}
                 </p>
               </div>
 
               <TextField
                 id={fieldId}
-                label="Contrasenya temporal"
+                label={t("adminReset.temporaryPassword")}
                 type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 autoCapitalize="none"
@@ -420,7 +419,11 @@ export default function AdminPasswordResetDialog({
                 error={Boolean(fieldError)}
                 helperText={
                   fieldError ??
-                  `Entre ${MIN_PASSWORD_LENGTH} i ${MAX_PASSWORD_LENGTH} caràcters. La contrasenya generada en té ${GENERATED_PASSWORD_LENGTH}.`
+                  t("adminReset.fieldHint", {
+                    min: MIN_PASSWORD_LENGTH,
+                    max: MAX_PASSWORD_LENGTH,
+                    generated: GENERATED_PASSWORD_LENGTH,
+                  })
                 }
                 onChange={(event) => {
                   setPassword(event.target.value);
@@ -431,8 +434,8 @@ export default function AdminPasswordResetDialog({
                   <IconButton
                     label={
                       showPassword
-                        ? "Amaga la contrasenya"
-                        : "Mostra la contrasenya"
+                        ? t("auth.hidePassword")
+                        : t("auth.showPassword")
                     }
                     onClick={() => setShowPassword((visible) => !visible)}
                     disabled={submitting}
@@ -454,10 +457,10 @@ export default function AdminPasswordResetDialog({
                   disabled={submitting}
                 >
                   <Icon name="autorenew" className="text-[18px]" />
-                  Genera
+                  {t("adminReset.generate")}
                 </Button>
                 <span className="text-body-small text-on-surface-variant">
-                  Crea una contrasenya temporal forta.
+                  {t("adminReset.generateHelp")}
                 </span>
               </div>
 
@@ -478,7 +481,7 @@ export default function AdminPasswordResetDialog({
                 onClick={requestClose}
                 disabled={submitting}
               >
-                Cancel·la
+                {t("common.cancel")}
               </Button>
               <Button type="submit" disabled={submitting || !password}>
                 {submitting ? (
@@ -486,7 +489,9 @@ export default function AdminPasswordResetDialog({
                 ) : (
                   <Icon name="key" className="text-[18px]" />
                 )}
-                {submitting ? "Restablint…" : "Restableix la contrasenya"}
+                {submitting
+                  ? t("adminReset.resetting")
+                  : t("adminReset.resetAction")}
               </Button>
             </div>
           </form>

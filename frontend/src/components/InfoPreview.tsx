@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
 import { formatDuration } from "../lib";
-import { isAudioFormat } from "../lib/formats";
+import { isAudioFormat, isAudioOnlySource, resolveFormat } from "../lib/formats";
+import { useI18n } from "../i18n";
 import Thumbnail from "./Thumbnail";
 import Button from "./Button";
 import Card from "./Card";
@@ -24,13 +25,32 @@ export default function InfoPreview({
   submitting,
   onDownload,
 }: InfoPreviewProps) {
-  const [format, setFormat] = useState<FormatName>("best");
-  const [embedSubs, setEmbedSubs] = useState(false);
-
+  const { t } = useI18n();
   const isPlaylist = info.type === "playlist";
   const operationType: OperationType = isPlaylist ? "playlist" : "video";
-  // Audio profiles never carry subtitles, so embedding is turned off.
-  const audioOnly = isAudioFormat(format);
+
+  // A single media item that reports no video height but has audio is an
+  // audio-only source: music is its only profile (and the backend always
+  // falls back to the native stream if MP3 conversion fails). Playlists are
+  // never audio-only.
+  const audioOnly = isAudioOnlySource(info);
+
+  const [format, setFormat] = useState<FormatName>(() =>
+    resolveFormat(audioOnly, "normal"),
+  );
+  const [embedSubs, setEmbedSubs] = useState(false);
+
+  // A new preview can replace the current one without remounting this card,
+  // so re-apply the default whenever the source changes.
+  useEffect(() => {
+    setFormat(resolveFormat(audioOnly, "normal"));
+    setEmbedSubs(false);
+  }, [info, audioOnly]);
+
+  // Audio-only sources always submit the music profile, whatever the state
+  // held before. Audio profiles never carry subtitles, so embedding is off.
+  const submittedFormat: FormatName = resolveFormat(audioOnly, format);
+  const isAudio = isAudioFormat(submittedFormat);
 
   return (
     <Card variant="outlined" className="overflow-hidden">
@@ -47,7 +67,7 @@ export default function InfoPreview({
               name={isPlaylist ? "playlist_play" : "movie"}
               className="text-[16px]"
             />
-            {isPlaylist ? "Llista de reproducció" : "Vídeo"}
+            {isPlaylist ? t("info.playlist") : t("info.video")}
           </span>
 
           <h2 className="mt-3 text-title-large text-on-surface">{info.title}</h2>
@@ -68,29 +88,33 @@ export default function InfoPreview({
             {isPlaylist && info.video_count ? (
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="playlist_play" className="text-[18px]" />
-                {info.video_count} vídeos
+                {t(
+                  info.video_count === 1
+                    ? "info.videoCountOne"
+                    : "info.videoCountMany",
+                  { count: info.video_count },
+                )}
               </span>
             ) : null}
           </div>
 
           <div className="mt-5">
             <p className="mb-2 text-label-large text-on-surface-variant">
-              Format
+              {t("info.format")}
             </p>
             <FormatMenu
-              value={format}
+              value={submittedFormat}
               onChange={setFormat}
-              isPlaylist={isPlaylist}
-              availableHeights={info.formats?.heights ?? []}
+              audioOnly={audioOnly}
             />
           </div>
 
           <div className="mt-5">
             <Switch
-              checked={embedSubs && !audioOnly}
+              checked={embedSubs && !isAudio}
               onChange={setEmbedSubs}
-              disabled={audioOnly}
-              label="Incrusta els subtítols si estan disponibles"
+              disabled={isAudio}
+              label={t("info.embedSubs")}
             />
           </div>
 
@@ -99,18 +123,18 @@ export default function InfoPreview({
               onClick={() =>
                 onDownload({
                   operation_type: operationType,
-                  format,
-                  embed_subs: embedSubs && !audioOnly,
+                  format: submittedFormat,
+                  embed_subs: embedSubs && !isAudio,
                 })
               }
               disabled={submitting}
             >
               <Icon name="download" className="text-[18px]" />
               {submitting
-                ? "S’està iniciant…"
+                ? t("info.starting")
                 : isPlaylist
-                  ? "Descarrega la llista de reproducció"
-                  : "Descarrega"}
+                  ? t("info.downloadPlaylist")
+                  : t("info.download")}
             </Button>
           </div>
         </div>
@@ -124,7 +148,7 @@ export default function InfoPreview({
                 key={entry.id ?? index}
                 className="flex items-center gap-3 px-4 py-2.5"
               >
-                <span className="w-6 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+                <span className="w-6 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
                   {index + 1}
                 </span>
                 <Thumbnail

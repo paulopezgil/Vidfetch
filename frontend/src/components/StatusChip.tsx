@@ -1,4 +1,5 @@
 import { STATUS_LABELS } from "../lib";
+import { useI18n } from "../i18n";
 import Icon from "./Icon";
 
 const active = new Set([
@@ -43,9 +44,11 @@ const icons: Record<string, string> = {
 
 /** Status is communicated with an icon and label, never color alone. */
 export default function StatusChip({ status }: { status: string }) {
+  const { t } = useI18n();
   const style = styles[status] ?? "bg-surface-container-highest text-on-surface-variant";
   const icon = icons[status] ?? "circle";
-  const label = STATUS_LABELS[status] ?? status;
+  const labelKey = STATUS_LABELS[status];
+  const label = labelKey ? t(labelKey) : t("status.unknown");
   const pulse = active.has(status);
   return (
     <span

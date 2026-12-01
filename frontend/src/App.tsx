@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import { ToastProvider } from "./components/Toast";
 import { DownloadsProvider } from "./downloads/DownloadsProvider";
+import { TransfersProvider } from "./downloads/TransfersProvider";
 import { PlayerProvider } from "./player/PlayerProvider";
 import PlayerBar from "./components/PlayerBar";
 import VideoSurface from "./components/VideoSurface";
@@ -21,6 +22,7 @@ import NavigationBar from "./components/NavigationBar";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAdmin, RequireApproved, RequireAuth } from "./auth/guards";
 import AutoOfflineTransfer from "./offline/AutoOfflineTransfer";
+import { useI18n } from "./i18n";
 
 // Route-level code splitting: the shell and player stay in the initial bundle,
 // every page (and the dialogs it owns) loads on first navigation.
@@ -40,6 +42,7 @@ const Settings = lazy(() => import("./pages/Settings"));
 
 /** Shared loading state for every lazily loaded route. */
 function RouteFallback() {
+  const { t } = useI18n();
   return (
     <div
       role="status"
@@ -47,45 +50,48 @@ function RouteFallback() {
       className="flex min-h-[50vh] items-center justify-center gap-3 px-4 text-body-medium text-on-surface-variant"
     >
       <Spinner />
-      <span>S’està carregant…</span>
+      <span>{t("common.loading")}</span>
     </div>
   );
 }
 
 /** Navigation shell shared by every approved application route. */
 function AppShell() {
+  const { t } = useI18n();
   return (
     <>
       <a
         href="#main-content"
-        className="fixed left-4 top-3 z-[60] -translate-y-24 rounded-full bg-primary px-4 py-2 text-label-large text-on-primary shadow-elevation-2 transition-transform focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+        className="fixed start-4 top-3 z-[60] -translate-y-24 rounded-full bg-primary px-4 py-2 text-label-large text-on-primary shadow-elevation-2 transition-transform focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
       >
-        Salta al contingut
+        {t("common.skipToContent")}
       </a>
       <DownloadsProvider>
-        <PlayerProvider>
-          <AutoOfflineTransfer />
-          <div className="flex h-full bg-surface text-on-surface">
-            <NavigationDrawer />
-            <NavigationRail />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <TopAppBar />
-              <OfflineBanner />
-              <main
-                id="main-content"
-                tabIndex={-1}
-                className="min-h-0 flex-1 overflow-y-auto focus:outline-none"
-              >
-                <Suspense fallback={<RouteFallback />}>
-                  <Outlet />
-                </Suspense>
-              </main>
-              <PlayerBar />
-              <VideoSurface />
-              <NavigationBar />
+        <TransfersProvider>
+          <PlayerProvider>
+            <AutoOfflineTransfer />
+            <div className="flex h-full bg-surface text-on-surface">
+              <NavigationDrawer />
+              <NavigationRail />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <TopAppBar />
+                <OfflineBanner />
+                <main
+                  id="main-content"
+                  tabIndex={-1}
+                  className="min-h-0 flex-1 overflow-y-auto focus:outline-none"
+                >
+                  <Suspense fallback={<RouteFallback />}>
+                    <Outlet />
+                  </Suspense>
+                </main>
+                <PlayerBar />
+                <VideoSurface />
+                <NavigationBar />
+              </div>
             </div>
-          </div>
-        </PlayerProvider>
+          </PlayerProvider>
+        </TransfersProvider>
       </DownloadsProvider>
     </>
   );

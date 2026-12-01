@@ -13,6 +13,7 @@ import TrackEditDialog from "./TrackEditDialog";
 import { useToast } from "./Toast";
 import PlayerSlider, { formatClock } from "./PlayerSlider";
 import { usePlayer } from "../player/PlayerProvider";
+import { useI18n } from "../i18n";
 
 const FOCUSABLE =
   'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -184,6 +185,7 @@ export default function VideoSurface() {
   } = usePlayer();
 
   const toast = useToast();
+  const { t } = useI18n();
   const [editing, setEditing] = useState<Track | null>(null);
 
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -210,9 +212,9 @@ export default function VideoSurface() {
     (track: Track) => {
       // Metadata-only refresh: the video keeps playing from the same source.
       updateTrack(track);
-      toast("Detalls actualitzats", "success");
+      toast(t("video.updated"), "success");
     },
-    [toast, updateTrack],
+    [t, toast, updateTrack],
   );
 
   /** Mirror native state in a ref so key handlers never act on stale state. */
@@ -450,9 +452,10 @@ export default function VideoSurface() {
   const credit = [artist, album].filter(Boolean).join(" · ");
   const seekable = duration > 0;
   const hasNext = index < queue.length - 1;
-  const timeText = `${formatClock(position)} de ${formatClock(
-    seekable ? duration : 0,
-  )}`;
+  const timeText = t("player.positionOf", {
+    position: formatClock(position),
+    duration: formatClock(seekable ? duration : 0),
+  });
 
   function toggleFullscreen() {
     if (
@@ -481,11 +484,11 @@ export default function VideoSurface() {
 
   const seekRow = (
     <>
-      <span className="w-12 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+      <span className="w-12 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
         {formatClock(position)}
       </span>
       <PlayerSlider
-        label="Posició de reproducció"
+        label={t("player.seek")}
         value={position}
         max={seekable ? duration : 0}
         disabled={!seekable}
@@ -510,7 +513,7 @@ export default function VideoSurface() {
         ref={panelRef}
         role="dialog"
         aria-modal={true}
-        aria-label="Reproductor de vídeo"
+        aria-label={t("video.label")}
         className={
           fallbackMaximized
             ? "flex h-full w-full flex-col overflow-hidden bg-surface text-on-surface"
@@ -525,7 +528,9 @@ export default function VideoSurface() {
           }
         >
           <div className="min-w-0 flex-1">
-            <p className="text-label-medium text-on-surface-variant">Vídeo</p>
+            <p className="text-label-medium text-on-surface-variant">
+              {t("info.video")}
+            </p>
             <h2 className="truncate text-title-medium text-on-surface">
               {current.title}
             </h2>
@@ -536,11 +541,11 @@ export default function VideoSurface() {
             ) : null}
           </div>
           <Menu
-            label="Més accions"
+            label={t("common.moreActions")}
             actions={[
               {
                 id: "edit",
-                label: "Edita els detalls",
+                label: t("common.editDetails"),
                 icon: "edit",
                 onSelect: () => setEditing(current),
               },
@@ -548,8 +553,8 @@ export default function VideoSurface() {
           />
           <IconButton
             buttonRef={maximizeRef}
-            label={maximized ? "Minimitza" : "Maximitza"}
-            title={maximized ? "Minimitza" : "Maximitza"}
+            label={maximized ? t("video.minimize") : t("video.maximize")}
+            title={maximized ? t("video.minimize") : t("video.maximize")}
             onClick={toggleFullscreen}
             ariaPressed={maximized}
           >
@@ -558,7 +563,7 @@ export default function VideoSurface() {
               className="text-[22px]"
             />
           </IconButton>
-          <IconButton label="Tanca el vídeo" onClick={close}>
+          <IconButton label={t("video.close")} onClick={close}>
             <Icon name="close" className="text-[22px]" />
           </IconButton>
         </header>
@@ -592,14 +597,17 @@ export default function VideoSurface() {
               {queue.length > 0 ? `${index + 1} / ${queue.length}` : ""}
             </p>
             <div className="flex items-center justify-center gap-1">
-              <IconButton label="Vídeo anterior" onClick={previous}>
-                <Icon name="skip_previous" className="text-[24px]" />
+              <IconButton label={t("video.previous")} onClick={previous}>
+                <Icon
+                  name="skip_previous"
+                  className="text-[24px] rtl:-scale-x-100"
+                />
               </IconButton>
               <IconButton
                 buttonRef={playRef}
                 variant="filled"
                 size="md"
-                label={isPlaying ? "Pausa" : "Reprodueix"}
+                label={isPlaying ? t("common.pause") : t("common.play")}
                 onClick={togglePlay}
               >
                 <Icon
@@ -609,11 +617,14 @@ export default function VideoSurface() {
                 />
               </IconButton>
               <IconButton
-                label="Vídeo següent"
+                label={t("video.next")}
                 onClick={next}
                 disabled={!hasNext}
               >
-                <Icon name="skip_next" className="text-[24px]" />
+                <Icon
+                  name="skip_next"
+                  className="text-[24px] rtl:-scale-x-100"
+                />
               </IconButton>
             </div>
             <span aria-hidden="true" />

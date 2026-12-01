@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useI18n } from "../i18n";
 import ErrorBanner from "./ErrorBanner";
 import SearchBar from "./SearchBar";
 
@@ -18,17 +19,18 @@ function isValidUrl(value: string): boolean {
 }
 
 export default function UrlInput({ onFetch, loading, error }: UrlInputProps) {
+  const { t } = useI18n();
   const [value, setValue] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
   function submit() {
     const url = value.trim();
     if (!url) {
-      setLocalError("Introdueix una URL de vídeo o de llista de reproducció.");
+      setLocalError(t("url.required"));
       return;
     }
     if (!isValidUrl(url)) {
-      setLocalError("Introdueix una URL http(s) vàlida.");
+      setLocalError(t("url.invalid"));
       return;
     }
     setLocalError(null);
@@ -49,9 +51,9 @@ export default function UrlInput({ onFetch, loading, error }: UrlInputProps) {
         loading={loading}
         error={Boolean(shownError)}
         describedBy={shownError ? "url-error" : undefined}
-        label="URL de vídeo o de llista de reproducció"
-        placeholder="Enganxa una URL de vídeo o de llista de reproducció"
-        submitLabel="Obtén la informació"
+        label={t("url.label")}
+        placeholder={t("url.placeholder")}
+        submitLabel={t("url.submit")}
       />
       {shownError ? <ErrorBanner id="url-error" message={shownError} /> : null}
     </div>

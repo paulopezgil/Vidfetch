@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../i18n";
 import Icon from "./Icon";
 
 export interface MenuAction {
@@ -63,9 +64,10 @@ const FALLBACK_WIDTH = 192;
  * card's `overflow-hidden` from clipping it — an in-flow popup used to push the
  * row and scroll the list when it received focus.
  *
- * The popup is right-aligned with the trigger, flips above when there is no
- * room below, clamps to the viewport and re-anchors on resize/scroll. Focus
- * moves into the menu with `preventScroll`, so opening it never moves the page.
+ * The popup aligns to the trigger's end edge (mirrored in RTL), flips above
+ * when there is no room below, clamps to the viewport and re-anchors on
+ * resize/scroll. Focus moves into the menu with `preventScroll`, so opening it
+ * never moves the page.
  * `role="menu"`/`role="menuitem"` with roving focus (arrow keys, Home, End);
  * Escape and outside pointer presses close it and return focus to the trigger.
  */
@@ -77,6 +79,7 @@ export default function Menu({
   trigger,
   triggerClassName,
 }: MenuProps) {
+  const { dir } = useI18n();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const menuId = useId();
@@ -98,8 +101,10 @@ export default function Menu({
     const width = menu?.offsetWidth || FALLBACK_WIDTH;
     const height = menu?.offsetHeight ?? 0;
 
-    // Right-aligned with the trigger, then clamped inside the viewport.
-    let left = rect.right - width;
+    // Align with the trigger's end edge, then clamp inside the viewport.
+    // `dir` mirrors the anchor: right-aligned in LTR, left-aligned in RTL.
+    const anchor = dir === "rtl" ? rect.left : rect.right - width;
+    let left = anchor;
     left = Math.min(
       Math.max(EDGE, left),
       Math.max(EDGE, window.innerWidth - width - EDGE),
@@ -121,7 +126,7 @@ export default function Menu({
         ? current
         : { top, left },
     );
-  }, []);
+  }, [dir]);
 
   // Measure right after the popup mounts, before the browser paints it.
   useLayoutEffect(() => {
@@ -275,7 +280,7 @@ export default function Menu({
                     close(true);
                     action.onSelect();
                   }}
-                  className={`flex h-12 w-full items-center gap-3 px-3 text-left text-label-large transition-colors focus-visible:outline-none ${
+                  className={`flex h-12 w-full items-center gap-3 px-3 text-start text-label-large transition-colors focus-visible:outline-none ${
                     action.danger
                       ? "text-error hover:bg-error/8 focus-visible:bg-error/12 active:bg-error/12"
                       : "text-on-surface hover:bg-on-surface/8 focus-visible:bg-on-surface/12 active:bg-on-surface/12"

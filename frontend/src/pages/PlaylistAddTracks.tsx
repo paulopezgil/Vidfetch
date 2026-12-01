@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { Track } from "../types/v2";
 import { formatDuration } from "../lib";
+import { useI18n } from "../i18n";
 import {
   addUserPlaylistTrack,
   getUserPlaylist,
@@ -33,12 +34,12 @@ type Filter = "all" | "videos" | "audio" | "images";
 
 const PAGE = 20;
 
-const filters: { value: Filter; label: string }[] = [
-  { value: "all", label: "Tot" },
-  { value: "videos", label: "Vídeos" },
-  { value: "audio", label: "Àudio" },
-  { value: "images", label: "Imatges" },
-];
+const filters = [
+  { value: "all", labelKey: "playlistAdd.filterAll" },
+  { value: "videos", labelKey: "library.videos" },
+  { value: "audio", labelKey: "common.audio" },
+  { value: "images", labelKey: "playlistAdd.filterImages" },
+] as const;
 
 /**
  * Track picker for one curated playlist.
@@ -50,6 +51,7 @@ export default function PlaylistAddTracks() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { t } = useI18n();
 
   const [playlistName, setPlaylistName] = useState("");
   const [membershipError, setMembershipError] = useState<string | null>(null);
@@ -84,12 +86,12 @@ export default function PlaylistAddTracks() {
       setMembershipError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut carregar la llista de reproducció.",
+          : t("playlistDetail.loadFailed"),
       );
     } finally {
       setMembershipLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     setPlaylistName("");
@@ -114,12 +116,12 @@ export default function PlaylistAddTracks() {
       setError(
         e instanceof Error
           ? e.message
-          : "No s’han pogut carregar les cançons.",
+          : t("library.loadFailedSongs"),
       );
     } finally {
       setLoading(false);
     }
-  }, [offset, query]);
+  }, [offset, query, t]);
 
   useEffect(() => {
     void refreshList();
@@ -224,8 +226,8 @@ export default function PlaylistAddTracks() {
           e instanceof Error
             ? e.message
             : inPlaylist
-              ? "No s’ha pogut treure la cançó de la llista"
-              : "No s’ha pogut afegir la cançó a la llista",
+              ? t("playlistAdd.removeFailed")
+              : t("playlistAdd.addFailed"),
           "error",
         );
       } finally {
@@ -236,7 +238,7 @@ export default function PlaylistAddTracks() {
         });
       }
     },
-    [busy, membership, id, toast],
+    [busy, membership, id, t, toast],
   );
 
   const visibleTracks = useMemo(() => {
@@ -254,7 +256,7 @@ export default function PlaylistAddTracks() {
   if (membershipLoading) {
     return (
       <div className="flex items-center justify-center gap-3 py-20 text-body-medium text-on-surface-variant">
-        <Spinner /> S’està carregant la llista…
+        <Spinner /> {t("playlistAdd.loading")}
       </div>
     );
   }
@@ -263,30 +265,34 @@ export default function PlaylistAddTracks() {
     <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
       <Link
         to={`/playlists/${id}`}
-        className="inline-flex w-fit items-center gap-1.5 rounded-full pr-3 text-label-large text-primary hover:text-primary/80"
+        className="inline-flex w-fit items-center gap-1.5 rounded-full pe-3 text-label-large text-primary hover:text-primary/80"
       >
-        <Icon name="arrow_back" className="text-[20px]" />
-        {playlistName || "Llista"}
+        <Icon
+          name="arrow_back"
+          className="text-[20px] rtl:-scale-x-100"
+        />
+        {playlistName || t("nav.playlist")}
       </Link>
 
       <header className="space-y-1">
         <h1 className="break-words text-headline-small text-on-surface">
-          Afegeix cançons
+          {t("playlistAdd.title")}
         </h1>
         <p className="text-body-medium text-on-surface-variant">
-          {membership.size} {membership.size === 1 ? "cançó" : "cançons"}
+          {membership.size}{" "}
+          {t(membership.size === 1 ? "library.songOne" : "library.songMany")}
         </p>
       </header>
 
       {membershipError ? (
         <EmptyState
           icon="playlist_remove"
-          title="No s’ha trobat la llista de reproducció"
+          title={t("playlistDetail.notFoundTitle")}
           description={membershipError}
           action={
             <Button variant="outlined" onClick={() => void loadMembership()}>
               <Icon name="refresh" className="text-[18px]" />
-              Torna-ho a provar
+              {t("common.retry")}
             </Button>
           }
         />
@@ -298,8 +304,8 @@ export default function PlaylistAddTracks() {
             value={searchInput}
             onChange={handleSearchChange}
             onSubmit={() => submitSearch(searchInput)}
-            label="Cerca cançons"
-            placeholder="Cerca per títol, artista o àlbum"
+            label={t("playlistAdd.searchLabel")}
+            placeholder={t("library.searchPlaceholder")}
             loading={loading}
           />
 
@@ -307,7 +313,7 @@ export default function PlaylistAddTracks() {
             {filters.map((option) => (
               <FilterChip
                 key={option.value}
-                label={option.label}
+                label={t(option.labelKey)}
                 selected={filter === option.value}
                 onClick={() => setFilter(option.value)}
               />
@@ -316,7 +322,7 @@ export default function PlaylistAddTracks() {
 
           {loading && items.length === 0 ? (
             <div className="flex items-center justify-center gap-3 py-20 text-body-medium text-on-surface-variant">
-              <Spinner /> S’estan carregant les cançons…
+              <Spinner /> {t("library.loadingSongs")}
             </div>
           ) : (
             <>
@@ -346,26 +352,29 @@ export default function PlaylistAddTracks() {
                 searchActive ? (
                   <EmptyState
                     icon="search_off"
-                    title="Cap resultat per a la cerca"
-                    description={`No hi ha cap cançó que coincideixi amb «${query}». Prova un altre terme o neteja la cerca.`}
+                    title={t("library.searchEmptyTitle")}
+                    description={t("library.searchEmptyBody", {
+                      item: t("library.songOne"),
+                      query,
+                    })}
                   />
                 ) : total === 0 ? (
                   <EmptyState
                     icon="library_music"
-                    title="Encara no hi ha cançons a la biblioteca"
-                    description="Descarrega vídeos o àudio des de l’Inici i apareixeran aquí per afegir-los a la llista."
+                    title={t("playlistAdd.emptyLibraryTitle")}
+                    description={t("playlistAdd.emptyLibraryBody")}
                     action={
                       <Button variant="outlined" onClick={() => navigate("/")}>
                         <Icon name="home" className="text-[18px]" />
-                        Ves a l’Inici
+                        {t("playlistAdd.goHome")}
                       </Button>
                     }
                   />
                 ) : (
                   <EmptyState
                     icon="filter_alt_off"
-                    title="Aquí no hi ha res"
-                    description="Prova un altre filtre per veure més cançons de la biblioteca."
+                    title={t("playlistAdd.emptyFilterTitle")}
+                    description={t("playlistAdd.emptyFilterBody")}
                   />
                 )
               ) : null}
@@ -373,7 +382,11 @@ export default function PlaylistAddTracks() {
               {total > PAGE ? (
                 <div className="flex items-center justify-between text-body-medium text-on-surface-variant">
                   <span>
-                    {offset + 1}–{Math.min(offset + PAGE, total)} de {total}
+                    {t("library.pageRange", {
+                      from: offset + 1,
+                      to: Math.min(offset + PAGE, total),
+                      total,
+                    })}
                   </span>
                   <div className="flex gap-2">
                     <Button
@@ -382,7 +395,7 @@ export default function PlaylistAddTracks() {
                       disabled={offset === 0}
                       onClick={() => setOffset(Math.max(0, offset - PAGE))}
                     >
-                      Anterior
+                      {t("common.previous")}
                     </Button>
                     <Button
                       variant="outlined"
@@ -390,7 +403,7 @@ export default function PlaylistAddTracks() {
                       disabled={offset + PAGE >= total}
                       onClick={() => setOffset(offset + PAGE)}
                     >
-                      Següent
+                      {t("common.next")}
                     </Button>
                   </div>
                 </div>
@@ -414,6 +427,7 @@ function PickerRow({
   busy: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useI18n();
   // A custom cover is already signed; otherwise mint a thumbnail token.
   const { token } = useMediaToken(
     track.cover_url || !track.thumbnail_path ? null : track.asset_id,
@@ -446,7 +460,11 @@ function PickerRow({
       </div>
       <IconButton
         variant={inPlaylist ? "filled" : "tonal"}
-        label={inPlaylist ? "Treu de la llista" : "Afegeix a la llista"}
+        label={
+          inPlaylist
+            ? t("playlistAdd.removeAria")
+            : t("playlistAdd.addAria")
+        }
         ariaPressed={inPlaylist}
         disabled={busy}
         onClick={onToggle}

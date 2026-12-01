@@ -38,6 +38,13 @@ DEFAULT_PROGRESS_INTERVAL = 1.0
 MAX_WAIT_SECONDS = 600
 
 
+def _text(value: Any) -> str:
+    """Return ``value`` as a trimmed, whitespace-collapsed string."""
+    if value is None:
+        return ""
+    return " ".join(str(value).split())
+
+
 @dataclass
 class _DownloadOutcome:
     """Result of one asset download attempt."""
@@ -45,6 +52,11 @@ class _DownloadOutcome:
     asset_id: str | None = None
     error: str = ""
     cancelled: bool = False
+    # Cleaned music metadata reported by ``download_video``; empty when the
+    # source has no music tags.
+    title: str = ""
+    artist: str = ""
+    album: str = ""
 
 
 @dataclass
@@ -369,10 +381,26 @@ class Worker:
         extractor_key = info.get("extractor_key") or ""
         channel = str(info.get("channel") or "").strip()
         duration = info.get("duration")
-        try:
-            await self.jobs.update_job(
-                self.db, key, title=title, artist=channel
+        fmt, _embed_subs = self.ytdlp.parse_intent(
+            job.get("format_selector", "")
+        )
+        if fmt in ytdlp_service.AUDIO_FORMATS:
+            # Music jobs keep the song, artist and album separate; the UI
+            # renders "title" with "artist · album" underneath.
+            metadata = ytdlp_service.music_metadata(
+                info, fallback_artist=channel
             )
+            title = metadata["title"]
+            job_fields: dict[str, Any] = {
+                "title": title,
+                "artist": metadata["artist"],
+                "album": metadata["album"],
+            }
+        else:
+            # Video jobs keep the raw video title and channel.
+            job_fields = {"title": title, "artist": channel}
+        try:
+            await self.jobs.update_job(self.db, key, **job_fields)
         except Exception:  # noqa: BLE001 - title persistence is best effort
             logger.exception("Failed to persist the title for job %s", key)
         try:
@@ -478,6 +506,17 @@ class Worker:
             str(entry.get("canonical_id") or ""): str(
                 entry.get("channel") or ""
             )
+            for entry in entries
+            if entry.get("canonical_id")
+        }
+        # Flat entries may already carry music tags; the download extraction
+        # usually has them even when the preview does not.
+        entry_music = {
+            str(entry.get("canonical_id") or ""): {
+                key: _text(entry.get(key))
+                for key in ("track", "artist", "album")
+                if _text(entry.get(key))
+            }
             for entry in entries
             if entry.get("canonical_id")
         }
@@ -727,7 +766,18 @@ class Worker:
                 or item.get("source_url")
                 or ""
             )
-            resolved_title = item_info.get("title") or item_title
+            music_info = {
+                **item_info,
+                **entry_music.get(
+                    str(item.get("canonical_id") or ""), {}
+                ),
+            }
+            item_music = ytdlp_service.music_metadata(
+                music_info, fallback_artist=item_artist
+            )
+            item_artist = item_music["artist"] or item_artist
+            item_album = item_music["album"]
+            resolved_title = item_music["title"] or item_title
 
             item_canonical = (item_info.get("canonical_id") or "").strip()
             if not item_canonical:
@@ -835,6 +885,7 @@ class Worker:
                     artist=item_artist,
                     source_url=source_url,
                     title=resolved_title,
+                    album=item_album,
                 )
                 continue
 
@@ -856,6 +907,7 @@ class Worker:
                         artist=item_artist,
                         source_url=source_url,
                         title=resolved_title,
+                        album=item_album,
                     )
                 elif state == "cancelled":
                     cancelled = True
@@ -912,9 +964,10 @@ class Worker:
                     position=position,
                     asset_id=outcome.asset_id,
                     successes=successes,
-                    artist=item_artist,
+                    artist=outcome.artist or item_artist,
                     source_url=source_url,
-                    title=resolved_title,
+                    title=outcome.title or resolved_title,
+                    album=outcome.album or item_album,
                 )
             else:
                 message = (
@@ -1024,6 +1077,7 @@ class Worker:
         asset_id: Any = None,
         error: str = "",
         artist: str = "",
+        album: str = "",
         source_url: str = "",
         title: str = "",
     ) -> Any:
@@ -1041,7 +1095,7 @@ class Worker:
                 asset_id=asset_id,
                 error=error,
                 artist=artist,
-                album=context.title,
+                album=album or context.title,
                 item_index=position,
                 item_count=context.total,
                 job_id=item.get("job_id"),
@@ -1064,6 +1118,7 @@ class Worker:
         asset_id: Any,
         successes: int,
         artist: str = "",
+        album: str = "",
         source_url: str = "",
         title: str = "",
     ) -> None:
@@ -1074,6 +1129,7 @@ class Worker:
             position=position,
             asset_id=asset_id,
             artist=artist,
+            album=album,
             source_url=source_url,
             title=title,
         )
@@ -1401,7 +1457,12 @@ class Worker:
                 await self.jobs.mark_ready(
                     self.db, job_id, asset_id=asset.get("id")
                 )
-            return _DownloadOutcome(asset_id=asset_id)
+            return _DownloadOutcome(
+                asset_id=asset_id,
+                title=str(result.get("title") or info.get("title") or ""),
+                artist=str(result.get("artist") or ""),
+                album=str(result.get("album") or ""),
+            )
         except self.ytdlp.DownloadCancelled:
             message = await self._fail_claimed(
                 job_id,

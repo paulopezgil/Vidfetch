@@ -10,6 +10,7 @@ import Logo from "../components/Logo";
 import SegmentedButton from "../components/SegmentedButton";
 import Spinner from "../components/Spinner";
 import TextField from "../components/TextField";
+import { useI18n } from "../i18n";
 
 type Mode = "signin" | "signup";
 
@@ -18,6 +19,7 @@ const MIN_PASSWORD_LENGTH = 8;
 
 export default function LoginPage() {
   const { token, profile, loading, error, login, register } = useAuth();
+  const { t } = useI18n();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,7 +39,7 @@ export default function LoginPage() {
         aria-live="polite"
       >
         <Spinner className="text-[32px]" />
-        <p className="text-body-medium">Carregant…</p>
+        <p className="text-body-medium">{t("common.loadingShort")}</p>
       </div>
     );
   }
@@ -61,15 +63,14 @@ export default function LoginPage() {
     const trimmedEmail = email.trim();
     const nextFieldErrors: { email?: string; password?: string } = {};
     if (!trimmedEmail) {
-      nextFieldErrors.email = "Introdueix el teu correu electrònic.";
+      nextFieldErrors.email = t("auth.emailRequired");
     } else if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      nextFieldErrors.email = "El format del correu electrònic no és vàlid.";
+      nextFieldErrors.email = t("auth.emailInvalid");
     }
     if (!password) {
-      nextFieldErrors.password = "Introdueix la teva contrasenya.";
+      nextFieldErrors.password = t("auth.passwordRequired");
     } else if (mode === "signup" && password.length < MIN_PASSWORD_LENGTH) {
-      nextFieldErrors.password =
-        `La contrasenya ha de tenir com a mínim ${MIN_PASSWORD_LENGTH} caràcters.`;
+      nextFieldErrors.password = t("auth.passwordMin", { min: MIN_PASSWORD_LENGTH });
     }
     setFieldErrors(nextFieldErrors);
     if (Object.keys(nextFieldErrors).length > 0) return;
@@ -83,9 +84,7 @@ export default function LoginPage() {
       }
     } catch (e) {
       setFormError(
-        e instanceof Error
-          ? e.message
-          : "No s’ha pogut completar l’accés. Torna-ho a provar.",
+        e instanceof Error ? e.message : t("auth.loginFailed"),
       );
     } finally {
       setSubmitting(false);
@@ -97,20 +96,21 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="mb-6 flex flex-col items-center text-center">
           <Logo className="h-16 w-16" />
-          <h1 className="mt-4 text-headline-medium text-on-surface">Vidfetch</h1>
+          <h1 className="mt-4 text-headline-medium text-on-surface">
+            {t("common.appName")}
+          </h1>
           <p className="mt-1 text-body-large text-on-surface-variant">
-            El teu descarregador de vídeo i àudio
+            {t("auth.tagline")}
           </p>
         </div>
 
         <Card variant="elevated" className="space-y-5 p-6 sm:p-8">
           <div className="space-y-1 text-center">
             <h2 className="text-title-large text-on-surface">
-              {mode === "signup" ? "Crea un compte" : "Inicia sessió"}
+              {mode === "signup" ? t("auth.signUp") : t("auth.signIn")}
             </h2>
             <p className="text-body-medium text-on-surface-variant">
-              Fes servir el teu correu electrònic i la teva contrasenya per
-              continuar.
+              {t("auth.loginSubtitle")}
             </p>
           </div>
 
@@ -118,14 +118,19 @@ export default function LoginPage() {
           {formError ? <ErrorBanner message={formError} /> : null}
 
           <SegmentedButton
-            label="Tipus d’accés"
+            label={t("auth.accessType")}
             value={mode}
             onChange={(value) =>
               switchMode(value === "signup" ? "signup" : "signin")
             }
             options={[
-              { value: "signin", label: "Inicia sessió", icon: "login" },
-              { value: "signup", label: "Crea un compte", icon: "person_add" },
+              {
+                value: "signin",
+                label: t("auth.signIn"),
+                icon: "login",
+                mirrorInRtl: true,
+              },
+              { value: "signup", label: t("auth.signUp"), icon: "person_add" },
             ]}
           />
 
@@ -136,7 +141,7 @@ export default function LoginPage() {
           >
             <TextField
               id="login-email"
-              label="Correu electrònic"
+              label={t("auth.email")}
               type="email"
               inputMode="email"
               autoComplete="email"
@@ -157,7 +162,7 @@ export default function LoginPage() {
             />
             <TextField
               id="login-password"
-              label="Contrasenya"
+              label={t("auth.password")}
               type={showPassword ? "text" : "password"}
               autoComplete={
                 mode === "signin" ? "current-password" : "new-password"
@@ -169,7 +174,7 @@ export default function LoginPage() {
               helperText={
                 fieldErrors.password ??
                 (mode === "signup"
-                  ? `Mínim ${MIN_PASSWORD_LENGTH} caràcters.`
+                  ? t("auth.passwordMinHint", { min: MIN_PASSWORD_LENGTH })
                   : undefined)
               }
               onChange={(event) => {
@@ -183,8 +188,8 @@ export default function LoginPage() {
                 <IconButton
                   label={
                     showPassword
-                      ? "Amaga la contrasenya"
-                      : "Mostra la contrasenya"
+                      ? t("auth.hidePassword")
+                      : t("auth.showPassword")
                   }
                   onClick={() => setShowPassword((visible) => !visible)}
                   disabled={submitting}
@@ -202,29 +207,27 @@ export default function LoginPage() {
               ) : (
                 <Icon
                   name={mode === "signin" ? "login" : "person_add"}
-                  className="text-[20px]"
+                  className={`text-[20px] ${
+                    mode === "signin" ? "rtl:-scale-x-100" : ""
+                  }`}
                 />
               )}
-              {mode === "signin" ? "Inicia sessió" : "Crea el compte"}
+              {mode === "signin" ? t("auth.signIn") : t("auth.createAccount")}
             </Button>
           </form>
 
           <div className="flex items-start gap-3 rounded-md bg-surface-container-high p-3 text-on-surface-variant">
             <Icon name="info" className="shrink-0 text-[20px]" />
-            <p className="text-body-small">
-              Els comptes nous queden pendents fins que un administrador els
-              aprova. Un cop aprovat, podràs descarregar contingut.
-            </p>
+            <p className="text-body-small">{t("auth.pendingNotice")}</p>
           </div>
 
           <p className="text-center text-body-small text-on-surface-variant">
-            En continuar, acceptes les condicions d’ús i la política de
-            privadesa. Només fem servir el teu compte per identificar-te.
+            {t("auth.termsNotice")}
           </p>
         </Card>
 
         <p className="mt-6 text-center text-body-small text-on-surface-variant">
-          Powered by yt-dlp
+          {t("common.poweredBy")}
         </p>
       </div>
     </div>

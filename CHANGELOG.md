@@ -4,6 +4,40 @@ All notable changes to Vidfetch are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); releases follow
 Semantic Versioning and are cut from `main`.
 
+## [Unreleased]
+
+### Added
+
+- **Three video quality levels.** Downloads now offer **Mínima** (up to 480p,
+  dropping to lower heights when needed), **Normal** (up to 720p, the default)
+  and **Màxima** (best available). The server retries with the most permissive
+  selector it can resolve, so choosing a quality never blocks a download.
+- **One music profile.** A single **Música (MP3 320)** option replaces the
+  separate native-audio/MP3 entries; it is the default for audio-only sources.
+  If MP3 conversion is unavailable, the server delivers the original audio
+  stream instead of failing the job.
+- **Chunked transfers to the device.** Files already stored on the server are
+  pulled in 4 MiB HTTP Range slices by a transfer queue with per-file and
+  aggregate progress bars, speed, cancel/retry, and the same path for offline
+  copies. Media tokens expose the stored size and filename, and CORS exposes the
+  range headers for split-host deployments.
+- **Compatible platforms on Inici.** Offline-safe inline brand marks for
+  YouTube, YouTube Music, TikTok, Instagram, Facebook, X, Vimeo, SoundCloud and
+  Twitch.
+- **Catalan, Basque and Arabic.** A dependency-free, TypeScript-checked i18n
+  layer with a language selector in Settings, locale-aware dates, and a
+  right-to-left layout for Arabic. The boot script applies the saved locale
+  before React mounts.
+
+### Changed
+
+- **Song metadata.** Downloaded songs keep the track title, artist and album
+  separate; YouTube's `- Topic`/`VEVO` suffixes are cleaned and a real album tag
+  wins over the playlist name. The library and player render `title` with
+  `artist · album` underneath, and user edits still take precedence.
+- The Help download guide documents the quality levels, the single music option
+  and the chunked transfer progress.
+
 ## [v2.6.3] — 2026-11-27
 
 Patch release adding capped video qualities, native best audio, and cleaner

@@ -3,6 +3,7 @@ import type { DownloadJob } from "../types/v2";
 import { isActiveJob } from "../types/v2";
 import { formatBytes, formatEta, formatSpeed } from "../lib";
 import { formatLabel } from "../lib/formats";
+import { useI18n } from "../i18n";
 import Card from "./Card";
 import StatusChip from "./StatusChip";
 import ProgressBar from "./ProgressBar";
@@ -20,6 +21,7 @@ const indeterminateStatuses = new Set(["queued", "resolving"]);
 
 /** Material 3 card for one v2 download job. */
 export default function JobCard({ job, onCancel }: JobCardProps) {
+  const { t } = useI18n();
   const [cancelling, setCancelling] = useState(false);
   const active = isActiveJob(job.status);
   const isPlaylistItem = job.kind === "playlist_item";
@@ -29,14 +31,24 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
   const itemLabel =
     (isPlaylist && itemCount > 1) ||
     (isPlaylistItem && (job.item_index > 0 || Boolean(job.current_item_title)))
-      ? `Vídeo ${Math.max(job.item_index, 1)}${
-          itemCount > 0 ? ` de ${itemCount}` : ""
-        }`
+      ? itemCount > 0
+        ? t("job.videoOf", {
+            index: Math.max(job.item_index, 1),
+            total: itemCount,
+          })
+        : t("job.videoIndex", { index: Math.max(job.item_index, 1) })
+      : "";
+  const playlistCount =
+    isPlaylist && itemCount > 0
+      ? t(
+          itemCount === 1 ? "info.videoCountOne" : "info.videoCountMany",
+          { count: itemCount },
+        )
       : "";
   const waiting =
     indeterminateStatuses.has(job.status) && job.progress === 0;
   const progressStatus = job.status === "ready" ? "completed" : job.status;
-  const title = job.title || "Element sense títol";
+  const title = job.title || t("job.untitled");
 
   const handleCancel = async () => {
     if (!onCancel || cancelling) return;
@@ -55,12 +67,12 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
           <p className="truncate text-title-small text-on-surface">{title}</p>
           <p className="mt-0.5 text-body-small text-on-surface-variant">
             {isPlaylist
-              ? "Llista de reproducció · "
+              ? t("job.playlistPrefix")
               : isPlaylistItem
-                ? "De la llista · "
+                ? t("job.playlistItemPrefix")
                 : ""}
             {formatLabel(job.format_selector)}
-            {isPlaylist && itemCount > 0 ? ` · ${itemCount} vídeos` : ""}
+            {playlistCount ? ` · ${playlistCount}` : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -71,7 +83,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
               size="sm"
               onClick={handleCancel}
               disabled={cancelling}
-              aria-label={`Cancel·la la preparació de ${title}`}
+              aria-label={t("job.cancelAria", { title })}
             >
               {cancelling ? (
                 <Spinner className="text-[18px]" />
@@ -79,7 +91,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
                 <Icon name="cancel" className="text-[18px]" />
               )}
               <span className="hidden sm:inline">
-                {cancelling ? "Cancel·lant…" : "Cancel·la"}
+                {cancelling ? t("job.cancelling") : t("job.cancel")}
               </span>
             </Button>
           ) : null}
@@ -95,7 +107,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
 
       {job.status === "downloading" || job.status === "processing" ? (
         <p className="mt-2 text-body-small text-on-surface-variant">
-          S’està preparant el fitxer al servidor…
+          {t("job.preparing")}
         </p>
       ) : null}
 
@@ -104,7 +116,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
           value={job.progress}
           status={progressStatus}
           indeterminate={waiting}
-          label={`Progrés de preparació de ${title}`}
+          label={t("job.progressAria", { title })}
         />
       </div>
 
@@ -114,7 +126,9 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
         <div className="mt-2">
           <ProgressBar
             value={job.current_item_progress}
-            label={`Progrés del vídeo ${Math.max(job.item_index, 1)}`}
+            label={t("job.itemProgressAria", {
+              index: Math.max(job.item_index, 1),
+            })}
           />
         </div>
       ) : null}
@@ -131,7 +145,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
           ) : null}
           {job.eta_seconds != null && job.eta_seconds > 0 ? (
             <span className="tabular-nums">
-              {formatEta(job.eta_seconds)} restants
+              {t("job.etaRemaining", { eta: formatEta(job.eta_seconds) })}
             </span>
           ) : null}
         </div>
@@ -139,7 +153,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
 
       {job.status === "failed" ? (
         <p className="mt-2 text-body-small text-on-surface-variant">
-          No s’ha pogut preparar el fitxer.
+          {t("job.failed")}
         </p>
       ) : null}
     </Card>

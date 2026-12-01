@@ -30,6 +30,49 @@
         }
       })();
     </script>
+    <script>
+      /*
+       * Resolve the stored locale before the first paint so an Arabic reload
+       * never flashes a left-to-right layout. Keep this in sync with
+       * src/i18n/index.tsx (`vidfetch.locale`, `navigator.languages`).
+       */
+      (function () {
+        function apply(locale) {
+          document.documentElement.lang = locale;
+          document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+        }
+        try {
+          var saved = window.localStorage.getItem("vidfetch.locale");
+          if (saved === "ca" || saved === "eu" || saved === "ar") {
+            apply(saved);
+            return;
+          }
+          var languages =
+            navigator.languages && navigator.languages.length
+              ? navigator.languages
+              : [navigator.language || ""];
+          var locale = "ca";
+          for (var index = 0; index < languages.length; index += 1) {
+            var base = String(languages[index]).toLowerCase().split("-")[0];
+            if (base === "eu") {
+              locale = "eu";
+              break;
+            }
+            if (base === "ar") {
+              locale = "ar";
+              break;
+            }
+            if (base === "ca") {
+              locale = "ca";
+              break;
+            }
+          }
+          apply(locale);
+        } catch (error) {
+          apply("ca");
+        }
+      })();
+    </script>
     <style>
       /*
        * Static boot fallback. It must render without the app bundle or app CSS

@@ -17,6 +17,7 @@ import IconButton from "./IconButton";
 import Spinner from "./Spinner";
 import TextField from "./TextField";
 import { useToast } from "./Toast";
+import { useI18n } from "../i18n";
 
 interface SharePlaylistDialogProps {
   open: boolean;
@@ -43,6 +44,7 @@ export default function SharePlaylistDialog({
   onClose,
 }: SharePlaylistDialogProps) {
   const toast = useToast();
+  const { t } = useI18n();
   const headingId = useId();
   const errorId = useId();
   const emailId = useId();
@@ -89,7 +91,7 @@ export default function SharePlaylistDialog({
         setLoadError(
           e instanceof Error
             ? e.message
-            : "No s’ha pogut carregar la llista de destinataris.",
+            : t("share.loadFailed"),
         );
       })
       .finally(() => {
@@ -99,7 +101,7 @@ export default function SharePlaylistDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, playlistId]);
+  }, [open, playlistId, t]);
 
   // Escape closes (unless a request is in flight) and Tab stays inside.
   useEffect(() => {
@@ -154,11 +156,11 @@ export default function SharePlaylistDialog({
     if (!playlistId || busy) return;
     const trimmed = email.trim();
     if (!trimmed) {
-      setError("Escriu el correu electrònic de la persona.");
+      setError(t("share.emailRequired"));
       return;
     }
     if (!EMAIL_PATTERN.test(trimmed)) {
-      setError("Escriu un correu electrònic vàlid.");
+      setError(t("share.emailInvalid"));
       return;
     }
 
@@ -178,12 +180,12 @@ export default function SharePlaylistDialog({
           : [...prev, added],
       );
       setEmail("");
-      toast(`Llista compartida amb ${added.email}`, "success");
+      toast(t("share.sharedWith", { email: added.email }), "success");
     } catch (e) {
       setError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut compartir la llista amb aquest correu.",
+          : t("share.failed"),
       );
     } finally {
       setAdding(false);
@@ -200,14 +202,16 @@ export default function SharePlaylistDialog({
         prev.filter((item) => item.user_id !== share.user_id),
       );
       toast(
-        result.queued ? result.message : `Accés retirat a ${share.email}`,
+        result.queued
+          ? result.message
+          : t("share.accessRevoked", { email: share.email }),
         result.queued ? "info" : "success",
       );
     } catch (e) {
       setError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut retirar l’accés d’aquesta persona.",
+          : t("share.revokeFailed"),
       );
     } finally {
       setRemovingId(null);
@@ -233,27 +237,26 @@ export default function SharePlaylistDialog({
         <div className="flex items-start justify-between gap-2 px-6 pt-5">
           <div className="min-w-0">
             <h2 id={headingId} className="text-headline-small">
-              Comparteix la llista
+              {t("share.title")}
             </h2>
             <p className="mt-0.5 truncate text-body-small text-on-surface-variant">
               {playlist.name}
             </p>
           </div>
-          <IconButton label="Tanca" onClick={requestClose} disabled={busy}>
+          <IconButton label={t("common.close")} onClick={requestClose} disabled={busy}>
             <Icon name="close" className="text-[20px]" />
           </IconButton>
         </div>
 
         <div className="space-y-4 overflow-y-auto px-6 pb-2 pt-5">
           <p className="text-body-medium text-on-surface-variant">
-            Les persones convidades poden escoltar i descarregar les cançons,
-            però no poden editar la llista.
+            {t("share.description")}
           </p>
 
           <form onSubmit={(event) => void handleAdd(event)} className="space-y-3">
             <TextField
               id={emailId}
-              label="Correu electrònic"
+              label={t("auth.email")}
               type="email"
               inputMode="email"
               autoComplete="off"
@@ -265,7 +268,7 @@ export default function SharePlaylistDialog({
               <Button type="submit" variant="tonal" disabled={busy}>
                 {adding ? <Spinner className="text-[18px]" /> : null}
                 <Icon name="person_add" className="text-[18px]" />
-                Comparteix
+                {t("share.share")}
               </Button>
             </div>
           </form>
@@ -285,12 +288,12 @@ export default function SharePlaylistDialog({
               id={`${headingId}-recipients`}
               className="text-title-small text-on-surface"
             >
-              Amb accés
+              {t("share.recipients")}
             </h3>
 
             {loading ? (
               <p className="flex items-center gap-2 py-3 text-body-medium text-on-surface-variant">
-                <Spinner /> S’estan carregant els destinataris…
+                <Spinner /> {t("share.loadingRecipients")}
               </p>
             ) : loadError ? (
               <p
@@ -301,7 +304,7 @@ export default function SharePlaylistDialog({
               </p>
             ) : shares.length === 0 ? (
               <p className="py-2 text-body-medium text-on-surface-variant">
-                Encara no has compartit aquesta llista amb ningú.
+                {t("share.noShares")}
               </p>
             ) : (
               <ul className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant">
@@ -319,12 +322,14 @@ export default function SharePlaylistDialog({
                         {share.email}
                       </span>
                       <span className="block text-label-small text-on-surface-variant">
-                        Només lectura
+                        {t("share.readOnly")}
                       </span>
                     </span>
                     <IconButton
                       variant="danger"
-                      label={`Retira l’accés a ${share.email}`}
+                      label={t("share.revokeAria", {
+                        email: share.email,
+                      })}
                       onClick={() => void handleRemove(share)}
                       disabled={busy}
                     >
@@ -343,7 +348,7 @@ export default function SharePlaylistDialog({
 
         <div className="flex justify-end gap-2 px-6 pb-6 pt-4">
           <Button variant="filled" onClick={requestClose} disabled={busy}>
-            Fet
+            {t("common.done")}
           </Button>
         </div>
       </div>

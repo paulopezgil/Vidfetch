@@ -1,5 +1,6 @@
 import { authorizedFetch, isNetworkError, parseError } from "../lib/api";
 import { getToken } from "../lib/session";
+import { translate } from "../i18n";
 import {
   clearCachedResponses,
   countQueue,
@@ -29,7 +30,7 @@ let flushGeneration = 0;
 function messageOf(error: unknown): string {
   return error instanceof Error
     ? error.message
-    : "No s’han pogut sincronitzar els canvis.";
+    : translate("offline.syncFailed");
 }
 
 function isCurrent(generation: number): boolean {

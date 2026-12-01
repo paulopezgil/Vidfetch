@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
+import { useI18n } from "../i18n";
 import {
-  QUOTA_EXCEEDED_MESSAGE,
   isAudioSelector,
   loadOfflineIndex,
   offlineMediaError,
+  quotaExceededMessage,
   saveOfflineMedia,
 } from "./media";
 
@@ -24,6 +25,7 @@ import {
 export default function AutoOfflineTransfer() {
   const { jobs, loading, error } = useDownloads();
   const toast = useToast();
+  const { t } = useI18n();
   const initializedRef = useRef(false);
   const handledRef = useRef(new Set<string>());
 
@@ -54,18 +56,21 @@ export default function AutoOfflineTransfer() {
       if (handledRef.current.has(assetId)) continue;
 
       handledRef.current.add(assetId);
-      void saveOfflineMedia(assetId).then((copied) => {
+      void saveOfflineMedia(assetId, { title: job.title, kind: "audio" }).then((copied) => {
         if (copied) return;
         const quotaMessage = offlineMediaError(assetId);
         toast(
-          quotaMessage === QUOTA_EXCEEDED_MESSAGE
+          quotaMessage === quotaExceededMessage()
             ? quotaMessage
-            : `No s’ha pogut desar «${job.title}» per a escoltar sense connexió.`,
+            : t("offline.saveFailedTitle", {
+                title: job.title,
+                action: t("offline.actionListen"),
+              }),
           "error",
         );
       });
     }
-  }, [error, jobs, loading, toast]);
+  }, [error, jobs, loading, toast, t]);
 
   return null;
 }

@@ -1,10 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { countQueue } from "./db";
 
-/** Copy shown after a mutation is stored for later replay. */
-export const QUEUED_MUTATION_MESSAGE =
-  "Desat al dispositiu; es sincronitzarà quan torni la connexió.";
-
 /** How the browser answers the persistent-storage request. */
 export type PersistenceState =
   | "unknown"

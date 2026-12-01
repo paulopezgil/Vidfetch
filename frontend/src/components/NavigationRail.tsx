@@ -2,17 +2,19 @@ import { NavLink } from "react-router-dom";
 import Icon from "./Icon";
 import { destinationsFor } from "../navigation";
 import { useAuth } from "../auth/AuthProvider";
+import { useI18n } from "../i18n";
 import Logo from "./Logo";
 
 /** Material 3 navigation rail for medium windows. */
 export default function NavigationRail() {
   const { profile } = useAuth();
+  const { t } = useI18n();
   const destinations = destinationsFor(profile?.app_role === "admin");
 
   return (
     <nav
-      aria-label="Navegació principal"
-      className="hidden w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-outline-variant bg-surface py-4 md:flex lg:hidden"
+      aria-label={t("nav.main")}
+      className="hidden w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-e border-outline-variant bg-surface py-4 md:flex lg:hidden"
     >
       <Logo className="mb-1 h-10 w-10" />
 
@@ -21,7 +23,7 @@ export default function NavigationRail() {
           key={destination.to}
           to={destination.to}
           end={destination.end}
-          title={destination.label}
+          title={t(destination.labelKey)}
           className="group flex w-16 flex-col items-center gap-1 py-1 text-label-medium"
         >
           {({ isActive }) => (
@@ -44,7 +46,7 @@ export default function NavigationRail() {
                   isActive ? "text-on-surface" : "text-on-surface-variant"
                 }`}
               >
-                {destination.label}
+                {t(destination.labelKey)}
               </span>
             </>
           )}

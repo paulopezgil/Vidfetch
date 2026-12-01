@@ -85,6 +85,9 @@ export interface DownloadJobList {
 }
 
 export type DownloadFormat =
+  | "min"
+  | "normal"
+  | "max"
   | "best"
   | "2160p"
   | "1440p"
@@ -308,6 +311,10 @@ export interface MediaToken {
   thumbnail_url: string | null;
   expires_at: string;
   expires_in: number;
+  /** Stored file size, used to slice the transfer; absent on older servers. */
+  size_bytes?: number | null;
+  /** Download name suggested by the server; absent on older servers. */
+  filename?: string | null;
 }
 
 const ACTIVE_STATUSES: ReadonlySet<DownloadJobStatus> = new Set([
