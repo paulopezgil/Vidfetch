@@ -2,10 +2,11 @@ import { useSyncExternalStore } from "react";
 import { getMediaToken, saveBlobToDevice } from "../lib/api";
 import {
   MediaTransferError,
-  TRANSFER_FAILED_MESSAGE,
-  TRANSFER_PREPARE_FAILED_MESSAGE,
   fetchMediaInChunks,
+  transferFailedMessage,
+  transferPrepareFailedMessage,
 } from "../lib/chunkedFetch";
+import { translate } from "../i18n";
 import type { MediaToken } from "../types/v2";
 
 /**
@@ -55,7 +56,7 @@ export interface TransferItem {
   speed: number;
   /** Output extension (without the dot) for the filename fallback. */
   extension: string | null;
-  /** Catalan failure message, or `null`. */
+  /** User-facing failure message, or `null`. */
   error: string | null;
   createdAt: number;
   updatedAt: number;
@@ -206,7 +207,7 @@ export function sanitizeFilename(name: string): string {
     .trim()
     .replace(/^\.+/, "")
     .slice(0, 120);
-  return cleaned || "fitxer";
+  return cleaned || translate("transfers.defaultTitle");
 }
 
 /**
@@ -378,7 +379,7 @@ function messageOf(error: unknown): string {
   if (error instanceof MediaTransferError || error instanceof TransferSinkError) {
     return error.message;
   }
-  return TRANSFER_FAILED_MESSAGE;
+  return transferFailedMessage();
 }
 
 function clearRemoval(entry: TransferEntry): void {
@@ -413,7 +414,7 @@ function createItem(request: TransferRequest, existing?: TransferItem): Transfer
   return {
     id: transferId(request.destination, request.assetId),
     assetId: request.assetId,
-    title: request.title.trim() || "Fitxer",
+    title: request.title.trim() || translate("transfers.defaultTitle"),
     filename: request.filename?.trim() || "",
     mime: request.mime?.trim() || "",
     kind: request.kind ?? "audio",
@@ -474,7 +475,7 @@ async function run(entry: TransferEntry): Promise<void> {
   try {
     const token = entry.seededToken ?? (await getMediaToken(item.assetId));
     entry.seededToken = null;
-    if (!token?.url) throw new MediaTransferError(TRANSFER_PREPARE_FAILED_MESSAGE);
+    if (!token?.url) throw new MediaTransferError(transferPrepareFailedMessage());
 
     if (!item.total && typeof token.size_bytes === "number" && token.size_bytes > 0) {
       item.total = token.size_bytes;
@@ -512,7 +513,7 @@ async function run(entry: TransferEntry): Promise<void> {
     });
 
     const sink = sinks.get(item.destination);
-    if (!sink) throw new TransferSinkError(TRANSFER_FAILED_MESSAGE);
+    if (!sink) throw new TransferSinkError(transferFailedMessage());
 
     const mime = blob.type || item.mime;
     await sink(blob, {
@@ -536,7 +537,7 @@ async function run(entry: TransferEntry): Promise<void> {
     item.speed = 0;
     if (controller.signal.aborted) {
       item.status = "cancelled";
-      item.error = "Transferència cancel·lada.";
+      item.error = translate("transfers.cancelled");
       item.updatedAt = Date.now();
       emit();
       finishEntry(entry, { ok: false, cancelled: true });
@@ -625,7 +626,7 @@ export function cancelTransfer(id: string): void {
     if (index >= 0) queue.splice(index, 1);
     item.status = "cancelled";
     item.speed = 0;
-    item.error = "Transferència cancel·lada.";
+    item.error = translate("transfers.cancelled");
     item.updatedAt = Date.now();
     emit();
     finishEntry(entry, { ok: false, cancelled: true });
@@ -634,7 +635,7 @@ export function cancelTransfer(id: string): void {
   }
 
   if (item.status === "downloading") {
-    item.error = "Transferència cancel·lada.";
+    item.error = translate("transfers.cancelled");
     item.speed = 0;
     entry.controller?.abort();
     emit();

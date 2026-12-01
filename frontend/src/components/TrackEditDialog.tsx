@@ -17,6 +17,7 @@ import {
   uploadTrackCover,
 } from "../lib/api";
 import { useMediaToken } from "../lib/useMediaToken";
+import { useI18n } from "../i18n";
 import Button from "./Button";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
@@ -113,6 +114,7 @@ export default function TrackEditDialog({
   onSaved,
 }: TrackEditDialogProps) {
   const toast = useToast();
+  const { t } = useI18n();
   const headingId = useId();
   const artistListId = useId();
   const albumListId = useId();
@@ -228,12 +230,14 @@ export default function TrackEditDialog({
     if (!file) return;
     if (!(COVER_CONTENT_TYPES as readonly string[]).includes(file.type)) {
       setError(
-        `Format no admès (${coverTypeLabel(file.type) || "desconegut"}). Fes servir JPEG, PNG o WebP.`,
+        t("track.formatUnsupported", {
+          type: coverTypeLabel(file.type) || t("track.unknownFormat"),
+        }),
       );
       return;
     }
     if (file.size > MAX_COVER_BYTES) {
-      setError("La imatge supera el límit de 5 MiB.");
+      setError(t("api.coverTooLarge"));
       return;
     }
     setError(null);
@@ -301,7 +305,7 @@ export default function TrackEditDialog({
       setError(
         e instanceof Error
           ? e.message
-          : "No s’han pogut desar els canvis de la cançó.",
+          : t("track.saveFailed"),
       );
     }
   }
@@ -325,13 +329,13 @@ export default function TrackEditDialog({
         <div className="flex items-start justify-between gap-2 px-6 pt-5">
           <div className="min-w-0">
             <h2 id={headingId} className="text-headline-small">
-              Edita els detalls
+              {t("track.editTitle")}
             </h2>
             <p className="mt-0.5 truncate text-body-small text-on-surface-variant">
-              {track.title || "Cançó sense títol"}
+              {track.title || t("track.untitled")}
             </p>
           </div>
-          <IconButton label="Tanca" onClick={requestClose} disabled={busy}>
+          <IconButton label={t("common.close")} onClick={requestClose} disabled={busy}>
             <Icon name="close" className="text-[20px]" />
           </IconButton>
         </div>
@@ -344,9 +348,11 @@ export default function TrackEditDialog({
               className="h-24 w-24 rounded-lg"
             />
             <div className="min-w-0 space-y-1.5">
-              <p className="text-label-large text-on-surface">Portada</p>
+              <p className="text-label-large text-on-surface">
+                {t("track.cover")}
+              </p>
               <p id={coverHintId} className="text-body-small text-on-surface-variant">
-                JPEG, PNG o WebP · màxim 5 MiB
+                {t("track.coverHint")}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -356,7 +362,7 @@ export default function TrackEditDialog({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Icon name="add_photo_alternate" className="text-[18px]" />
-                  Tria una imatge
+                  {t("track.chooseImage")}
                 </Button>
                 {hasCoverControls ? (
                   <Button
@@ -367,10 +373,10 @@ export default function TrackEditDialog({
                   >
                     <Icon name="delete" className="text-[18px]" />
                     {coverFile
-                      ? "Descarta la imatge"
+                      ? t("track.discardImage")
                       : removeCover
-                        ? "Recupera la portada"
-                        : "Treu la portada"}
+                        ? t("track.restoreCover")
+                        : t("track.removeCover")}
                   </Button>
                 ) : null}
               </div>
@@ -379,7 +385,7 @@ export default function TrackEditDialog({
                 type="file"
                 accept={COVER_CONTENT_TYPES.join(",")}
                 tabIndex={-1}
-                aria-label="Tria una imatge de portada"
+                aria-label={t("track.chooseCoverAria")}
                 aria-describedby={coverHintId}
                 className="hidden"
                 onChange={handlePickFile}
@@ -389,7 +395,7 @@ export default function TrackEditDialog({
 
           <TextField
             id="track-title"
-            label="Títol"
+            label={t("track.titleLabel")}
             value={title}
             maxLength={FIELD_MAX}
             disabled={busy}
@@ -398,7 +404,7 @@ export default function TrackEditDialog({
 
           <TextField
             id="track-artist"
-            label="Artista"
+            label={t("track.artist")}
             value={artist}
             maxLength={FIELD_MAX}
             disabled={busy}
@@ -416,7 +422,7 @@ export default function TrackEditDialog({
 
           <TextField
             id="track-album"
-            label="Àlbum"
+            label={t("track.album")}
             value={album}
             maxLength={FIELD_MAX}
             disabled={busy}
@@ -445,7 +451,7 @@ export default function TrackEditDialog({
 
         <div className="flex justify-end gap-2 px-6 pb-6 pt-4">
           <Button variant="text" onClick={requestClose} disabled={busy}>
-            Cancel·la
+            {t("common.cancel")}
           </Button>
           <Button
             variant="filled"
@@ -453,7 +459,7 @@ export default function TrackEditDialog({
             disabled={busy}
           >
             {busy ? <Spinner className="text-[18px]" /> : null}
-            Desa
+            {t("common.save")}
           </Button>
         </div>
       </div>

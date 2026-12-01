@@ -6,6 +6,7 @@ import Card from "../components/Card";
 import ErrorBanner from "../components/ErrorBanner";
 import Icon from "../components/Icon";
 import Spinner from "../components/Spinner";
+import { useI18n } from "../i18n";
 
 function Centered({ children }: { children: ReactNode }) {
   return (
@@ -15,7 +16,8 @@ function Centered({ children }: { children: ReactNode }) {
   );
 }
 
-function LoadingScreen({ label = "Carregant el teu compte…" }: { label?: string }) {
+function LoadingScreen({ label }: { label?: string }) {
+  const { t } = useI18n();
   return (
     <div
       className="flex min-h-full flex-col items-center justify-center gap-3 bg-surface px-4 py-10 text-on-surface-variant"
@@ -23,13 +25,14 @@ function LoadingScreen({ label = "Carregant el teu compte…" }: { label?: strin
       aria-live="polite"
     >
       <Spinner className="text-[32px]" />
-      <p className="text-body-medium">{label}</p>
+      <p className="text-body-medium">{label ?? t("auth.loadingAccount")}</p>
     </div>
   );
 }
 
 function AuthErrorScreen() {
   const { error, refreshProfile, logout } = useAuth();
+  const { t } = useI18n();
   const [retrying, setRetrying] = useState(false);
 
   async function retry() {
@@ -49,23 +52,20 @@ function AuthErrorScreen() {
             <Icon name="error" className="text-[24px]" />
           </span>
           <h1 className="text-title-large text-on-surface">
-            No s’ha pogut carregar el teu perfil
+            {t("auth.profileErrorTitle")}
           </h1>
         </div>
-        <ErrorBanner
-          message={error ?? "El servei no ha respost correctament."}
-        />
+        <ErrorBanner message={error ?? t("auth.serviceError")} />
         <p className="text-body-medium text-on-surface-variant">
-          Comprova la connexió i torna-ho a provar. Si el problema continua, tanca
-          la sessió i torna a entrar.
+          {t("auth.profileErrorBody")}
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="text" onClick={() => void logout()}>
-            Tanca la sessió
+            {t("common.signOut")}
           </Button>
           <Button onClick={() => void retry()} disabled={retrying}>
             {retrying ? <Spinner /> : <Icon name="refresh" className="text-[20px]" />}
-            Torna-ho a provar
+            {t("common.retry")}
           </Button>
         </div>
       </Card>
@@ -76,6 +76,7 @@ function AuthErrorScreen() {
 /** UX guard: anonymous visitors are sent to the login page. */
 export function RequireAuth() {
   const { token, profile, loading, error } = useAuth();
+  const { t } = useI18n();
   const location = useLocation();
 
   if (loading) return <LoadingScreen />;
@@ -83,24 +84,26 @@ export function RequireAuth() {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
   if (!profile && error) return <AuthErrorScreen />;
-  if (!profile) return <LoadingScreen label="Carregant el perfil…" />;
+  if (!profile) return <LoadingScreen label={t("auth.loadingProfile")} />;
   return <Outlet />;
 }
 
 /** UX guard: authenticated but unapproved accounts go to `/pending`. */
 export function RequireApproved() {
   const { token, profile, loading, error } = useAuth();
+  const { t } = useI18n();
 
   if (loading) return <LoadingScreen />;
   if (!token) return <Navigate to="/login" replace />;
   if (!profile && error) return <AuthErrorScreen />;
-  if (!profile) return <LoadingScreen label="Carregant el perfil…" />;
+  if (!profile) return <LoadingScreen label={t("auth.loadingProfile")} />;
   if (!profile.is_approved) return <Navigate to="/pending" replace />;
   return <Outlet />;
 }
 
 function NotAuthorized() {
   const navigate = useNavigate();
+  const { t } = useI18n();
 
   return (
     <div className="flex min-h-full items-center justify-center px-4 py-10">
@@ -109,16 +112,15 @@ function NotAuthorized() {
           <Icon name="lock" className="text-[32px]" />
         </div>
         <h1 className="mt-4 text-headline-small text-on-surface">
-          Accés no autoritzat
+          {t("auth.notAuthorizedTitle")}
         </h1>
         <p className="mt-2 text-body-medium text-on-surface-variant">
-          Aquesta secció només està disponible per a administradors. Si creus que
-          és un error, posa’t en contacte amb l’administrador de l’aplicació.
+          {t("auth.notAuthorizedBody")}
         </p>
         <div className="mt-6 flex justify-center">
           <Button onClick={() => navigate("/")}>
             <Icon name="home" className="text-[20px]" />
-            Torna a l’inici
+            {t("auth.backHome")}
           </Button>
         </div>
       </Card>
@@ -129,11 +131,12 @@ function NotAuthorized() {
 /** UX guard: renders a not-authorized state for non-admin users. */
 export function RequireAdmin() {
   const { token, profile, loading, error } = useAuth();
+  const { t } = useI18n();
 
   if (loading) return <LoadingScreen />;
   if (!token) return <Navigate to="/login" replace />;
   if (!profile && error) return <AuthErrorScreen />;
-  if (!profile) return <LoadingScreen label="Carregant el perfil…" />;
+  if (!profile) return <LoadingScreen label={t("auth.loadingProfile")} />;
   if (profile.app_role !== "admin") return <NotAuthorized />;
   return <Outlet />;
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
 import { formatDuration } from "../lib";
 import { isAudioFormat, isAudioOnlySource, resolveFormat } from "../lib/formats";
+import { useI18n } from "../i18n";
 import Thumbnail from "./Thumbnail";
 import Button from "./Button";
 import Card from "./Card";
@@ -24,6 +25,7 @@ export default function InfoPreview({
   submitting,
   onDownload,
 }: InfoPreviewProps) {
+  const { t } = useI18n();
   const isPlaylist = info.type === "playlist";
   const operationType: OperationType = isPlaylist ? "playlist" : "video";
 
@@ -65,7 +67,7 @@ export default function InfoPreview({
               name={isPlaylist ? "playlist_play" : "movie"}
               className="text-[16px]"
             />
-            {isPlaylist ? "Llista de reproducció" : "Vídeo"}
+            {isPlaylist ? t("info.playlist") : t("info.video")}
           </span>
 
           <h2 className="mt-3 text-title-large text-on-surface">{info.title}</h2>
@@ -86,14 +88,19 @@ export default function InfoPreview({
             {isPlaylist && info.video_count ? (
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="playlist_play" className="text-[18px]" />
-                {info.video_count} vídeos
+                {t(
+                  info.video_count === 1
+                    ? "info.videoCountOne"
+                    : "info.videoCountMany",
+                  { count: info.video_count },
+                )}
               </span>
             ) : null}
           </div>
 
           <div className="mt-5">
             <p className="mb-2 text-label-large text-on-surface-variant">
-              Format
+              {t("info.format")}
             </p>
             <FormatMenu
               value={submittedFormat}
@@ -107,7 +114,7 @@ export default function InfoPreview({
               checked={embedSubs && !isAudio}
               onChange={setEmbedSubs}
               disabled={isAudio}
-              label="Incrusta els subtítols si estan disponibles"
+              label={t("info.embedSubs")}
             />
           </div>
 
@@ -124,10 +131,10 @@ export default function InfoPreview({
             >
               <Icon name="download" className="text-[18px]" />
               {submitting
-                ? "S’està iniciant…"
+                ? t("info.starting")
                 : isPlaylist
-                  ? "Descarrega la llista de reproducció"
-                  : "Descarrega"}
+                  ? t("info.downloadPlaylist")
+                  : t("info.download")}
             </Button>
           </div>
         </div>
@@ -141,7 +148,7 @@ export default function InfoPreview({
                 key={entry.id ?? index}
                 className="flex items-center gap-3 px-4 py-2.5"
               >
-                <span className="w-6 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+                <span className="w-6 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
                   {index + 1}
                 </span>
                 <Thumbnail

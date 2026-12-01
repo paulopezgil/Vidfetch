@@ -5,6 +5,7 @@ import Thumbnail from "./Thumbnail";
 import PlayerSlider, { formatClock } from "./PlayerSlider";
 import NowPlayingPanel from "./NowPlayingPanel";
 import { usePlayer } from "../player/PlayerProvider";
+import { useI18n } from "../i18n";
 
 /**
  * Persistent playback bar for songs. Docked above the compact navigation bar
@@ -33,6 +34,7 @@ export default function PlayerBar() {
     setVolume,
     close,
   } = usePlayer();
+  const { t } = useI18n();
 
   const [expanded, setExpanded] = useState(false);
   const artworkButtonRef = useRef<HTMLButtonElement>(null);
@@ -70,23 +72,26 @@ export default function PlayerBar() {
     ? [current.artist, current.album]
         .map((value) => value.trim())
         .filter((value) => value.length > 0)
-        .join(" · ") || "Artista desconegut"
-    : "Tria una cançó per començar a escoltar";
+        .join(" · ") || t("player.unknownArtist")
+    : t("player.pickSong");
   const art = current?.cover_url ?? artworkUrl;
 
   const controls = (
     <>
       <IconButton
-        label="Cançó anterior"
+        label={t("player.previous")}
         onClick={previous}
         disabled={!hasTrack}
       >
-        <Icon name="skip_previous" className="text-[22px]" />
+        <Icon
+          name="skip_previous"
+          className="text-[22px] rtl:-scale-x-100"
+        />
       </IconButton>
       <IconButton
         variant="filled"
         size="md"
-        label={isPlaying ? "Pausa" : "Reprodueix"}
+        label={isPlaying ? t("common.pause") : t("common.play")}
         onClick={togglePlay}
         disabled={!hasTrack}
       >
@@ -96,25 +101,33 @@ export default function PlayerBar() {
           className="text-[24px]"
         />
       </IconButton>
-      <IconButton label="Cançó següent" onClick={next} disabled={!hasNext}>
-        <Icon name="skip_next" className="text-[22px]" />
+      <IconButton
+        label={t("player.next")}
+        onClick={next}
+        disabled={!hasNext}
+      >
+        <Icon
+          name="skip_next"
+          className="text-[22px] rtl:-scale-x-100"
+        />
       </IconButton>
     </>
   );
 
   const seekRow = (
     <>
-      <span className="w-12 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+      <span className="w-12 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
         {formatClock(hasTrack ? position : 0)}
       </span>
       <PlayerSlider
-        label="Posició de reproducció"
+        label={t("player.seek")}
         value={hasTrack ? position : 0}
         max={seekable ? duration : 0}
         disabled={!seekable}
-        valueText={`${formatClock(hasTrack ? position : 0)} de ${formatClock(
-          seekable ? duration : 0,
-        )}`}
+        valueText={t("player.positionOf", {
+          position: formatClock(hasTrack ? position : 0),
+          duration: formatClock(seekable ? duration : 0),
+        })}
         onChange={seek}
       />
       <span className="w-12 shrink-0 text-label-medium tabular-nums text-on-surface-variant">
@@ -124,15 +137,15 @@ export default function PlayerBar() {
   );
 
   const artworkLabel = expanded
-    ? "Minimitza el reproductor"
-    : "Obre el reproductor a pantalla completa";
+    ? t("player.minimize")
+    : t("player.expand");
 
   // Videos own the screen through VideoSurface; the audio bar is fully gone.
   if (isVideo) return null;
 
   return (
     <section
-      aria-label="Reproductor"
+      aria-label={t("player.label")}
       className="shrink-0 border-t border-outline-variant bg-surface-container-high"
     >
       <NowPlayingPanel expanded={expanded} onToggle={toggleExpanded} />
@@ -160,18 +173,18 @@ export default function PlayerBar() {
             type="button"
             onClick={toggleExpanded}
             disabled={!hasTrack}
-            aria-label="Obre el reproductor a pantalla completa"
+            aria-label={t("player.expand")}
             aria-expanded={expanded}
             aria-controls="now-playing-panel"
-            title="Obre el reproductor a pantalla completa"
-            className="min-w-0 flex-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high disabled:cursor-default"
+            title={t("player.expand")}
+            className="min-w-0 flex-1 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high disabled:cursor-default"
           >
             <span
               className={`block truncate text-title-small ${
                 hasTrack ? "text-on-surface" : "text-on-surface-variant"
               }`}
             >
-              {hasTrack ? current.title : "No s’està reproduint res"}
+              {hasTrack ? current.title : t("player.nothingPlaying")}
             </span>
             <span className="mt-0.5 block truncate text-body-small text-on-surface-variant">
               {credit}
@@ -198,7 +211,7 @@ export default function PlayerBar() {
             />
             <div className="w-24">
               <PlayerSlider
-                label="Volum"
+                label={t("player.volume")}
                 value={volume}
                 max={1}
                 step={0.01}
@@ -207,7 +220,7 @@ export default function PlayerBar() {
               />
             </div>
             <IconButton
-              label="Tanca el reproductor"
+              label={t("player.close")}
               onClick={close}
               disabled={!hasTrack}
             >

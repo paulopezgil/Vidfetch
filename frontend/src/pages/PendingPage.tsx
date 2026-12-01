@@ -7,9 +7,11 @@ import ErrorBanner from "../components/ErrorBanner";
 import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 import Spinner from "../components/Spinner";
+import { useI18n } from "../i18n";
 
 export default function PendingPage() {
   const { profile, loading, error, refreshProfile, logout } = useAuth();
+  const { t } = useI18n();
   const [refreshing, setRefreshing] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -40,7 +42,9 @@ export default function PendingPage() {
       <div className="w-full max-w-lg">
         <div className="mb-6 flex flex-col items-center text-center">
           <Logo className="h-14 w-14" />
-          <h1 className="mt-3 text-title-large text-on-surface">Vidfetch</h1>
+          <h1 className="mt-3 text-title-large text-on-surface">
+            {t("common.appName")}
+          </h1>
         </div>
 
         <Card variant="elevated" className="space-y-5 p-6 sm:p-8">
@@ -49,11 +53,10 @@ export default function PendingPage() {
               <Icon name="hourglass_top" className="text-[32px]" />
             </div>
             <h2 className="mt-4 text-headline-small text-on-surface">
-              Compte pendent d’aprovació
+              {t("auth.pendingTitle")}
             </h2>
             <p className="mt-2 text-body-medium text-on-surface-variant">
-              El teu compte s’ha creat correctament, però encara no té accés a
-              les descàrregues. Un administrador l’ha d’aprovar manualment.
+              {t("auth.pendingBody")}
             </p>
             {profile?.email ? (
               <p className="mt-3 rounded-sm bg-surface-container-high px-3 py-1 text-body-medium text-on-surface">
@@ -74,7 +77,7 @@ export default function PendingPage() {
               ) : (
                 <Icon name="refresh" className="text-[20px]" />
               )}
-              Actualitza l’estat
+              {t("auth.pendingRefresh")}
             </Button>
             <Button
               variant="text"
@@ -84,15 +87,14 @@ export default function PendingPage() {
               {signingOut ? (
                 <Spinner />
               ) : (
-                <Icon name="logout" className="text-[20px]" />
+                <Icon name="logout" className="text-[20px] rtl:-scale-x-100" />
               )}
-              Tanca la sessió
+              {t("common.signOut")}
             </Button>
           </div>
 
           <p className="text-center text-body-small text-on-surface-variant">
-            Si fa temps que esperes, posa’t en contacte amb l’administrador de
-            l’aplicació i indica el correu anterior.
+            {t("auth.pendingHelp")}
           </p>
         </Card>
       </div>

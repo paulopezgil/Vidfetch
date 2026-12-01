@@ -1,23 +1,26 @@
+import { translate, type MessageKey } from "./i18n";
+
 export interface Destination {
   to: string;
-  label: string;
+  /** Translation key resolved against the active locale at render time. */
+  labelKey: MessageKey;
   icon: string;
   end?: boolean;
 }
 
 /** Top-level destinations. Order is stable across every navigation form. */
 export const destinations: Destination[] = [
-  { to: "/", label: "Inici", icon: "home", end: true },
-  { to: "/library", label: "Biblioteca", icon: "video_library" },
-  { to: "/playlists", label: "Llistes", icon: "queue_music" },
-  { to: "/settings", label: "Configuració", icon: "settings" },
-  { to: "/help", label: "Ajuda", icon: "help" },
+  { to: "/", labelKey: "nav.home", icon: "home", end: true },
+  { to: "/library", labelKey: "nav.library", icon: "video_library" },
+  { to: "/playlists", labelKey: "nav.playlists", icon: "queue_music" },
+  { to: "/settings", labelKey: "nav.settings", icon: "settings" },
+  { to: "/help", labelKey: "nav.help", icon: "help" },
 ];
 
 /** Admin-only destination, appended for accounts with `app_role = 'admin'`. */
 export const adminDestination: Destination = {
   to: "/admin",
-  label: "Admin",
+  labelKey: "nav.admin",
   icon: "admin_panel_settings",
   end: true,
 };
@@ -25,6 +28,11 @@ export const adminDestination: Destination = {
 /** Destinations visible to the current account. */
 export function destinationsFor(isAdmin: boolean): Destination[] {
   return isAdmin ? [...destinations, adminDestination] : destinations;
+}
+
+/** Resolve a destination label in the active locale. */
+export function destinationLabel(destination: Destination): string {
+  return translate(destination.labelKey);
 }
 
 /*
@@ -57,10 +65,10 @@ export function titleForPath(
   pathname: string,
   playlistTitle: string | null = activePlaylistTitle,
 ): string {
-  if (pathname === "/") return "Inici";
+  if (pathname === "/") return translate("nav.home");
   // One library with four sections behind a single destination.
   if (pathname === "/library" || pathname.startsWith("/library/")) {
-    return "Biblioteca";
+    return translate("nav.library");
   }
   // Compatibility for bookmarks and redirects that still use the old paths;
   // the router replaces them with the matching `/library/<section>` route.
@@ -70,21 +78,23 @@ export function titleForPath(
     pathname === "/artists" ||
     pathname === "/tracks"
   ) {
-    return "Biblioteca";
+    return translate("nav.library");
   }
-  if (pathname === "/playlists") return "Llistes";
+  if (pathname === "/playlists") return translate("nav.playlists");
   if (pathname.startsWith("/playlists/") && /\/add\/?$/.test(pathname)) {
-    return "Afegeix cançons";
+    return translate("nav.addTracks");
   }
   if (pathname.startsWith("/playlists/")) {
-    return playlistTitle?.trim() || "Llista";
+    return playlistTitle?.trim() || translate("nav.playlist");
   }
   if (pathname.startsWith("/imported/")) {
-    return playlistTitle?.trim() || "Llista importada";
+    return playlistTitle?.trim() || translate("nav.importedPlaylist");
   }
   // `/install` is kept as a redirect for old bookmarks and links.
-  if (pathname === "/help" || pathname === "/install") return "Ajuda";
-  if (pathname === "/settings") return "Configuració";
-  if (pathname.startsWith("/admin")) return "Administració";
-  return "Vidfetch";
+  if (pathname === "/help" || pathname === "/install") {
+    return translate("nav.help");
+  }
+  if (pathname === "/settings") return translate("nav.settings");
+  if (pathname.startsWith("/admin")) return translate("nav.administration");
+  return translate("common.appName");
 }

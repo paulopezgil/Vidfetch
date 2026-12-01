@@ -9,13 +9,18 @@ import Icon from "../components/Icon";
 import IconButton from "../components/IconButton";
 import SearchBar from "../components/SearchBar";
 import SegmentedButton from "../components/SegmentedButton";
+import { useI18n, type MessageKey } from "../i18n";
 
 const SECTIONS = [
-  { value: "songs", label: "Cançons", icon: "music_note" },
-  { value: "videos", label: "Vídeos", icon: "movie" },
-  { value: "albums", label: "Àlbums", icon: "album" },
-  { value: "artists", label: "Artistes", icon: "person" },
-];
+  { value: "songs", labelKey: "library.songs", icon: "music_note" },
+  { value: "videos", labelKey: "library.videos", icon: "movie" },
+  { value: "albums", labelKey: "library.albums", icon: "album" },
+  { value: "artists", labelKey: "library.artists", icon: "person" },
+] as const satisfies ReadonlyArray<{
+  value: string;
+  labelKey: MessageKey;
+  icon: string;
+}>;
 
 type Section = (typeof SECTIONS)[number]["value"];
 
@@ -41,6 +46,7 @@ function sectionForPath(pathname: string): Section {
  */
 export default function LibraryHub() {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const { pathname, search } = useLocation();
   const [searchParams] = useSearchParams();
   const section = sectionForPath(pathname);
@@ -48,6 +54,12 @@ export default function LibraryHub() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchInput, setSearchInput] = useState(query);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
+
+  const options = SECTIONS.map((option) => ({
+    value: option.value,
+    label: t(option.labelKey),
+    icon: option.icon,
+  }));
 
   function openSearch() {
     setSearchInput(query);
@@ -82,10 +94,10 @@ export default function LibraryHub() {
       <div className="relative">
         <div className="flex items-center justify-between gap-2">
           <SegmentedButton
-            label="Secció de la biblioteca"
+            label={t("library.sectionAria")}
             value={section}
             onChange={changeSection}
-            options={SECTIONS}
+            options={options}
             compact
             className="min-w-0 flex-1 sm:flex-none"
           />
@@ -93,19 +105,19 @@ export default function LibraryHub() {
             buttonRef={searchButtonRef}
             label={
               query
-                ? `Cerca a la biblioteca (activa: «${query}»)`
-                : "Cerca a la biblioteca"
+                ? t("library.searchActiveAria", { query })
+                : t("library.searchAria")
             }
             variant={query ? "filled" : "tonal"}
             ariaExpanded={searchOpen}
             onClick={openSearch}
-            className="relative ml-auto"
+            className="relative ms-auto"
           >
             <Icon name="search" className="text-[20px]" />
             {query ? (
               <span
                 aria-hidden="true"
-                className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-error ring-2 ring-surface"
+                className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-error ring-2 ring-surface"
               />
             ) : null}
           </IconButton>
@@ -129,12 +141,12 @@ export default function LibraryHub() {
               value={searchInput}
               onChange={setSearchInput}
               onSubmit={submitSearch}
-              label="Cerca a la biblioteca"
-              placeholder="Cerca per títol, artista o àlbum"
+              label={t("library.searchAria")}
+              placeholder={t("library.searchPlaceholder")}
             />
             <IconButton
               variant="tonal"
-              label="Tanca la cerca"
+              label={t("library.closeSearch")}
               onClick={closeSearch}
             >
               <Icon name="close" className="text-[20px]" />

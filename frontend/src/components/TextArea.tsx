@@ -40,7 +40,7 @@ export default function TextArea({
         />
         <label
           htmlFor={id}
-          className={`pointer-events-none absolute left-4 top-1.5 text-body-small transition-all duration-150 peer-placeholder-shown:top-4 peer-placeholder-shown:text-body-large peer-focus:top-1.5 peer-focus:text-body-small ${
+          className={`pointer-events-none absolute start-4 top-1.5 text-body-small transition-all duration-150 peer-placeholder-shown:top-4 peer-placeholder-shown:text-body-large peer-focus:top-1.5 peer-focus:text-body-small ${
             error ? "text-error" : "text-on-surface-variant"
           }`}
         >

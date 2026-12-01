@@ -17,6 +17,7 @@ import IconButton from "./IconButton";
 import Spinner from "./Spinner";
 import TextField from "./TextField";
 import { useToast } from "./Toast";
+import { useI18n } from "../i18n";
 
 interface AddToPlaylistDialogProps {
   open: boolean;
@@ -45,6 +46,7 @@ export default function AddToPlaylistDialog({
   onClose,
 }: AddToPlaylistDialogProps) {
   const toast = useToast();
+  const { t } = useI18n();
   const headingId = useId();
   const errorId = useId();
 
@@ -92,7 +94,7 @@ export default function AddToPlaylistDialog({
           setError(
             e instanceof Error
               ? e.message
-              : "No s’han pogut carregar les llistes.",
+              : t("addToPlaylist.loadFailed"),
           );
         }
       })
@@ -103,7 +105,7 @@ export default function AddToPlaylistDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, trackId, reloadToken]);
+  }, [open, t, trackId, reloadToken]);
 
   // Escape closes (unless busy) and Tab stays inside the dialog.
   useEffect(() => {
@@ -167,14 +169,20 @@ export default function AddToPlaylistDialog({
       const alreadyThere = result.data.track_count <= playlist.track_count;
       toast(
         alreadyThere
-          ? `«${track.title}» ja era a «${playlist.name}»`
-          : `«${track.title}» afegit a «${playlist.name}»`,
+          ? t("addToPlaylist.alreadyThere", {
+              track: track.title,
+              playlist: playlist.name,
+            })
+          : t("addToPlaylist.added", {
+              track: track.title,
+              playlist: playlist.name,
+            }),
         alreadyThere ? "info" : "success",
       );
       onClose();
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "No s’ha pogut afegir la cançó.",
+        e instanceof Error ? e.message : t("addToPlaylist.addFailed"),
       );
     } finally {
       setBusyId(null);
@@ -187,11 +195,11 @@ export default function AddToPlaylistDialog({
 
     const name = newName.trim();
     if (!name) {
-      setFormError("Cal un nom per a la llista.");
+      setFormError(t("playlistDialog.nameRequired"));
       return;
     }
     if (name.length > NAME_MAX) {
-      setFormError(`El nom no pot superar els ${NAME_MAX} caràcters.`);
+      setFormError(t("common.nameTooLong", { max: NAME_MAX }));
       return;
     }
 
@@ -209,22 +217,27 @@ export default function AddToPlaylistDialog({
         toast(
           added.queued
             ? added.message
-            : `«${track.title}» afegit a «${playlist.name}»`,
+            : t("addToPlaylist.added", {
+                track: track.title,
+                playlist: playlist.name,
+              }),
           added.queued ? "info" : "success",
         );
         onClose();
       } catch (e) {
         setError(
           e instanceof Error
-            ? `La llista s’ha creat, però no s’ha pogut afegir la cançó: ${e.message}`
-            : "La llista s’ha creat, però no s’ha pogut afegir la cançó.",
+            ? t("addToPlaylist.createAddFailedWith", {
+                message: e.message,
+              })
+            : t("addToPlaylist.createAddFailed"),
         );
       }
     } catch (e) {
       setFormError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut crear la llista de reproducció.",
+          : t("addToPlaylist.createFailed"),
       );
     } finally {
       setFormBusy(false);
@@ -251,13 +264,13 @@ export default function AddToPlaylistDialog({
         <div className="flex items-start justify-between gap-2 px-6 pt-5">
           <div className="min-w-0">
             <h2 id={headingId} className="text-headline-small">
-              Afegeix a una llista
+              {t("addToPlaylist.title")}
             </h2>
             <p className="mt-0.5 truncate text-body-small text-on-surface-variant">
-              {track.title || "Cançó sense títol"}
+              {track.title || t("addToPlaylist.untitled")}
             </p>
           </div>
-          <IconButton label="Tanca" onClick={requestClose} disabled={busy}>
+          <IconButton label={t("common.close")} onClick={requestClose} disabled={busy}>
             <Icon name="close" className="text-[20px]" />
           </IconButton>
         </div>
@@ -265,17 +278,17 @@ export default function AddToPlaylistDialog({
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-4">
           {loading ? (
             <div className="flex items-center justify-center gap-3 py-10 text-body-medium text-on-surface-variant">
-              <Spinner /> S’estan carregant les llistes…
+              <Spinner /> {t("addToPlaylist.loading")}
             </div>
           ) : playlists.length > 0 ? (
-            <ul aria-label="Les meves llistes">
+            <ul aria-label={t("addToPlaylist.listAria")}>
               {playlists.map((playlist) => (
                 <li key={playlist.id}>
                   <button
                     type="button"
                     onClick={() => void handleAdd(playlist)}
                     disabled={busy}
-                    className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-left transition-colors hover:bg-on-surface/8 focus-visible:bg-on-surface/12 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-[0.38]"
+                    className="flex w-full items-center gap-3 rounded-md px-4 py-3 text-start transition-colors hover:bg-on-surface/8 focus-visible:bg-on-surface/12 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-[0.38]"
                   >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-secondary-container text-on-secondary-container">
                       <Icon name="queue_music" className="text-[20px]" />
@@ -286,7 +299,11 @@ export default function AddToPlaylistDialog({
                       </span>
                       <span className="block text-label-medium text-on-surface-variant">
                         {playlist.track_count}{" "}
-                        {playlist.track_count === 1 ? "cançó" : "cançons"}
+                        {t(
+                          playlist.track_count === 1
+                            ? "library.songOne"
+                            : "library.songMany",
+                        )}
                       </span>
                     </span>
                     {busyId === playlist.id ? (
@@ -303,7 +320,7 @@ export default function AddToPlaylistDialog({
             </ul>
           ) : (
             <p className="px-4 py-6 text-center text-body-medium text-on-surface-variant">
-              Encara no tens cap llista de reproducció. Crea’n una aquí sota.
+              {t("addToPlaylist.empty")}
             </p>
           )}
 
@@ -319,7 +336,7 @@ export default function AddToPlaylistDialog({
                   className="mt-1 inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-label-large transition-colors hover:bg-on-error-container/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-error-container"
                 >
                   <Icon name="refresh" className="text-[18px]" />
-                  Torna-ho a provar
+                  {t("common.retry")}
                 </button>
               ) : null}
             </div>
@@ -334,7 +351,7 @@ export default function AddToPlaylistDialog({
             >
               <TextField
                 id="new-playlist-name"
-                label="Nom de la llista"
+                label={t("addToPlaylist.nameLabel")}
                 value={newName}
                 maxLength={NAME_MAX}
                 disabled={busy}
@@ -360,11 +377,11 @@ export default function AddToPlaylistDialog({
                   }}
                   disabled={busy}
                 >
-                  Cancel·la
+                  {t("common.cancel")}
                 </Button>
                 <Button type="submit" variant="filled" disabled={busy}>
                   {formBusy ? <Spinner className="text-[18px]" /> : null}
-                  Crea i afegeix
+                  {t("addToPlaylist.createAndAdd")}
                 </Button>
               </div>
             </form>
@@ -376,7 +393,7 @@ export default function AddToPlaylistDialog({
               disabled={busy}
             >
               <Icon name="add" className="text-[18px]" />
-              Crea una llista
+              {t("playlists.create")}
             </Button>
           )}
         </div>

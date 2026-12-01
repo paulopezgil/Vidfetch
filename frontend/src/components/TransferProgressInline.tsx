@@ -1,5 +1,6 @@
 import { formatBytes, formatSpeed } from "../lib";
 import { useTransfer, type TransferDestination } from "../downloads/transfers";
+import { useI18n } from "../i18n";
 import ProgressBar from "./ProgressBar";
 
 interface TransferProgressInlineProps {
@@ -19,6 +20,7 @@ export default function TransferProgressInline({
   assetId,
   destination = "device",
 }: TransferProgressInlineProps) {
+  const { t } = useI18n();
   const item = useTransfer(assetId, destination);
 
   if (
@@ -37,14 +39,19 @@ export default function TransferProgressInline({
 
   const label =
     item.status === "queued"
-      ? "En cua per enviar el fitxer…"
+      ? t("transfers.inlineQueued")
       : item.status === "failed"
-        ? (item.error ?? "No s’ha pogut enviar el fitxer.")
+        ? (item.error ?? t("transfers.failedSend"))
         : percent !== null
-          ? `${percent} % · ${formatBytes(item.received)} de ${formatBytes(item.total ?? item.received)}${
+          ? `${percent} % · ${t("transfers.bytesOf", {
+              received: formatBytes(item.received),
+              total: formatBytes(item.total ?? item.received),
+            })}${
               formatSpeed(item.speed) ? ` · ${formatSpeed(item.speed)}` : ""
             }`
-          : `S’està enviant el fitxer en lots… ${formatBytes(item.received)}`;
+          : t("transfers.inlineSending", {
+              bytes: formatBytes(item.received),
+            });
 
   return (
     <div className="w-full space-y-1" aria-live="polite">
@@ -52,7 +59,7 @@ export default function TransferProgressInline({
         value={percent ?? 0}
         indeterminate={item.status === "downloading" && percent === null}
         status={item.status === "failed" ? "failed" : undefined}
-        label={`Progrés de la transferència de «${item.title}»`}
+        label={t("transfers.progressAria", { title: item.title })}
       />
       <p
         className={`text-label-small ${

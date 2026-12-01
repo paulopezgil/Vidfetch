@@ -8,6 +8,7 @@ import type {
   Track,
 } from "../types/v2";
 import { formatDuration } from "../lib";
+import { useI18n } from "../i18n";
 import { formatFromSelector, isAudioFormat } from "../lib/formats";
 import { extensionOf } from "../lib/trackDisplay";
 import {
@@ -86,6 +87,7 @@ export default function PlaylistDetail() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { t } = useI18n();
   const { activeJobs, createJob } = useDownloads();
   const [detail, setDetail] = useState<PlaylistDetailV2 | null>(null);
   const [loading, setLoading] = useState(true);
@@ -116,12 +118,12 @@ export default function PlaylistDetail() {
       setError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut carregar la llista de reproducció.",
+          : t("playlistDetail.loadFailed"),
       );
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     setLoading(true);
@@ -131,7 +133,7 @@ export default function PlaylistDetail() {
   // Publish the loaded playlist name for the top app bar title.
   useEffect(() => {
     setActivePlaylistTitle(null);
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     setActivePlaylistTitle(detail?.title ?? null);
@@ -207,19 +209,19 @@ export default function PlaylistDetail() {
       setBusy(busyKey);
       try {
         await createJob(payload);
-        toast("Descàrrega iniciada", "info");
+        toast(t("dashboard.downloadStarted"), "info");
       } catch (e) {
         toast(
           e instanceof Error
             ? e.message
-            : "No s’ha pogut iniciar la descàrrega",
+            : t("dashboard.downloadFailed"),
           "error",
         );
       } finally {
         setBusy(null);
       }
     },
-    [createJob, toast],
+    [createJob, t, toast],
   );
 
   const confirmDeletePlaylist = useCallback(async () => {
@@ -227,18 +229,18 @@ export default function PlaylistDetail() {
     try {
       // Removing a playlist deletes its rows only; shared media assets stay.
       await deletePlaylist(detail.id);
-      toast("Llista de reproducció eliminada", "success");
+      toast(t("playlistDetail.deleted"), "success");
       setDeleteOpen(false);
       navigate("/playlists");
     } catch (e) {
       toast(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut eliminar la llista de reproducció",
+          : t("playlistDetail.deleteFailed"),
         "error",
       );
     }
-  }, [detail, navigate, toast]);
+  }, [detail, navigate, t, toast]);
 
   const handleZip = useCallback(async () => {
     if (!detail || zipBusy) return;
@@ -246,22 +248,22 @@ export default function PlaylistDetail() {
     try {
       await downloadPlaylistZip(
         detail.id,
-        `${detail.title || "playlist"}.zip`,
+        `${detail.title || t("nav.playlist")}.zip`,
       );
     } catch (e) {
       toast(
-        e instanceof Error ? e.message : "No s’ha pogut descarregar el ZIP",
+        e instanceof Error ? e.message : t("playlistDetail.zipFailed"),
         "error",
       );
     } finally {
       setZipBusy(false);
     }
-  }, [detail, toast, zipBusy]);
+  }, [detail, t, toast, zipBusy]);
 
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-3 py-20 text-body-medium text-on-surface-variant">
-        <Spinner /> S’està carregant la llista de reproducció…
+        <Spinner /> {t("playlistDetail.loading")}
       </div>
     );
   }
@@ -274,19 +276,23 @@ export default function PlaylistDetail() {
           to="/playlists"
           className="mb-4 inline-flex items-center gap-1.5 text-label-large text-primary hover:text-primary/80"
         >
-          <Icon name="arrow_back" className="text-[20px]" /> Llistes
+          <Icon
+            name="arrow_back"
+            className="text-[20px] rtl:-scale-x-100"
+          />{" "}
+          {t("nav.playlists")}
         </Link>
         <EmptyState
           icon={offline ? "cloud_off" : "playlist_remove"}
           title={
             offline
-              ? "Aquesta llista no està disponible sense connexió"
-              : "No s’ha trobat la llista de reproducció"
+              ? t("playlistDetail.offlineTitle")
+              : t("playlistDetail.notFoundTitle")
           }
           description={
             offline
-              ? "Obre aquesta llista una vegada amb connexió perquè les seves dades es desin al dispositiu."
-              : error ?? "Aquesta llista de reproducció no existeix."
+              ? t("playlistDetail.offlineBody")
+              : error ?? t("playlistDetail.notFoundBody")
           }
         />
       </div>
@@ -307,9 +313,13 @@ export default function PlaylistDetail() {
     <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
       <Link
         to="/playlists"
-        className="inline-flex w-fit items-center gap-1.5 rounded-full pr-3 text-label-large text-primary hover:text-primary/80"
+        className="inline-flex w-fit items-center gap-1.5 rounded-full pe-3 text-label-large text-primary hover:text-primary/80"
       >
-        <Icon name="arrow_back" className="text-[20px]" /> Llistes
+        <Icon
+          name="arrow_back"
+          className="text-[20px] rtl:-scale-x-100"
+        />{" "}
+        {t("nav.playlists")}
       </Link>
 
       <Card variant="outlined" className="p-4 sm:p-6">
@@ -327,8 +337,8 @@ export default function PlaylistDetail() {
               <StatusChip status={detail.status} />
               <IconButton
                 variant="danger"
-                label="Elimina la llista de reproducció"
-                className="ml-auto"
+                label={t("playlistDetail.deleteAria")}
+                className="ms-auto"
                 disabled={playlistJobActive}
                 onClick={() => setDeleteOpen(true)}
               >
@@ -338,20 +348,30 @@ export default function PlaylistDetail() {
             <p className="mt-1 text-body-medium text-on-surface-variant">
               {detail.channel}
               {detail.channel ? " · " : ""}
-              {detail.item_count} vídeos
+              {t(
+                detail.item_count === 1
+                  ? "info.videoCountOne"
+                  : "info.videoCountMany",
+                { count: detail.item_count },
+              )}
             </p>
 
             <div className="mt-4">
               <div className="mb-1.5 flex items-center justify-between text-label-medium text-on-surface-variant">
                 <span>
-                  {readyCount} de {total} descarregats
-                  {failedCount ? ` · ${failedCount} fallits` : ""}
+                  {t("playlistDetail.downloaded", {
+                    ready: readyCount,
+                    total,
+                  })}
+                  {failedCount
+                    ? t("playlistDetail.failedCount", { count: failedCount })
+                    : ""}
                 </span>
                 <span className="tabular-nums">{overall}%</span>
               </div>
               <ProgressBar
                 value={overall}
-                label="Progrés de preparació de la llista"
+                label={t("playlistDetail.progress")}
                 status={
                   failedCount && readyCount ? "completed" : undefined
                 }
@@ -360,7 +380,7 @@ export default function PlaylistDetail() {
 
             <div className="mt-5">
               <p className="mb-2 text-label-large text-on-surface-variant">
-                Format
+                {t("info.format")}
               </p>
               <FormatMenu
                 value={format}
@@ -377,7 +397,7 @@ export default function PlaylistDetail() {
                 checked={embedSubs && !audioOnly}
                 onChange={setEmbedSubs}
                 disabled={audioOnly}
-                label="Incrusta els subtítols si estan disponibles"
+                label={t("info.embedSubs")}
               />
             </div>
 
@@ -389,14 +409,14 @@ export default function PlaylistDetail() {
                 <Button
                   onClick={() => void handleZip()}
                   disabled={zipBusy}
-                  aria-label="Descarrega la llista de reproducció en un ZIP"
+                  aria-label={t("playlistDetail.zipAria")}
                 >
                   {zipBusy ? (
                     <Spinner className="text-[18px]" />
                   ) : (
                     <Icon name="download" className="text-[18px]" />
                   )}
-                  Descarrega la llista de reproducció
+                  {t("info.downloadPlaylist")}
                 </Button>
               ) : (
                 // Nothing is downloaded yet, so there is no archive to build:
@@ -420,7 +440,7 @@ export default function PlaylistDetail() {
                   ) : (
                     <Icon name="download" className="text-[18px]" />
                   )}
-                  Descarrega la llista de reproducció
+                  {t("info.downloadPlaylist")}
                 </Button>
               )}
             </div>
@@ -461,33 +481,36 @@ export default function PlaylistDetail() {
           icon={failedCount > 0 ? "error" : "playlist_play"}
           title={
             failedCount > 0
-              ? "No hi ha elements descarregats"
-              : "No hi ha elements per mostrar"
+              ? t("playlistDetail.noItemsFailedTitle")
+              : t("playlistDetail.noItemsTitle")
           }
           description={
             failedCount > 0
-              ? "Les descàrregues que no s’han pogut completar es mostren a l’inici, a «Descàrregues fallides»."
-              : "Aquesta llista de reproducció encara no té cap element per descarregar."
+              ? t("playlistDetail.noItemsFailedBody")
+              : t("playlistDetail.noItemsBody")
           }
         />
       )}
 
       {failedCount > 0 && visibleItems.length > 0 ? (
         <p className="px-1 text-body-small text-on-surface-variant">
-          {failedCount} {failedCount === 1 ? "element no s’ha" : "elements no s’han"}{" "}
-          pogut descarregar. Consulta «Descàrregues fallides» a l’inici.
+          {t(
+            failedCount === 1
+              ? "playlistDetail.failedSummaryOne"
+              : "playlistDetail.failedSummaryMany",
+            { count: failedCount },
+          )}
         </p>
       ) : null}
 
       <ConfirmDialog
         open={deleteOpen}
-        title="Voleu eliminar la llista de reproducció?"
+        title={t("playlistDetail.confirmDeleteTitle")}
         message={
           <>
-            S’eliminarà{" "}
-            <span className="font-medium text-on-surface">{detail.title}</span>{" "}
-            i els seus elements. Els fitxers multimèdia compartits no
-            s’eliminen i les descàrregues es conserven a l’historial.
+            {t("playlistDetail.confirmDeletePrefix")}
+            <span className="font-medium text-on-surface">{detail.title}</span>
+            {t("playlistDetail.confirmDeleteSuffix")}
           </>
         }
         onConfirm={confirmDeletePlaylist}
@@ -516,6 +539,7 @@ function ItemRow({
   onDownload: () => void;
 }) {
   const toast = useToast();
+  const { t } = useI18n();
   const { current, isPlaying, playTrack, togglePlay } = usePlayer();
   const { token, refresh: refreshToken } = useMediaToken(item.asset_id);
   const [downloadingFile, setDownloadingFile] = useState(false);
@@ -537,7 +561,7 @@ function ItemRow({
     try {
       const fresh = await refreshToken();
       if (!fresh) {
-        toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
+        toast(t("transfers.prepareFailed"), "error");
         return;
       }
       startDeviceTransfer({
@@ -553,7 +577,7 @@ function ItemRow({
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-4">
-      <span className="w-6 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+      <span className="w-6 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
         {item.position}
       </span>
       <Thumbnail src={thumbSrc} icon="movie" className="aspect-video w-16" />
@@ -570,7 +594,9 @@ function ItemRow({
               {formatDuration(item.duration_seconds)}
             </span>
           ) : null}
-          <span>{mediaType === "audio" ? "Àudio" : "Vídeo"}</span>
+          <span>
+            {mediaType === "audio" ? t("common.audio") : t("info.video")}
+          </span>
         </div>
       </div>
       <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:justify-end">
@@ -580,7 +606,7 @@ function ItemRow({
             <>
               <IconButton
                 variant={playerActive ? "filled" : "tonal"}
-                label={playerPlaying ? "Pausa" : "Reprodueix"}
+                label={playerPlaying ? t("common.pause") : t("common.play")}
                 onClick={() =>
                   playerActive ? togglePlay() : playTrack(track, queue)
                 }
@@ -607,20 +633,20 @@ function ItemRow({
                 className="text-[18px]"
               />
               {item.status === "failed"
-                ? "Torna-ho a provar"
+                ? t("common.retry")
                 : item.status === "cancelled"
-                  ? "Torna a descarregar"
-                  : "Descarrega"}
+                  ? t("playlistDetail.retryDownload")
+                  : t("info.download")}
             </Button>
           ) : null}
         </div>
         {ready ? (
           <Menu
-            label="Més accions"
+            label={t("common.moreActions")}
             actions={[
               {
                 id: "download",
-                label: "Descarrega el fitxer",
+                label: t("common.downloadFile"),
                 icon: "download",
                 onSelect: () => void handleFileDownload(),
               },

@@ -27,6 +27,7 @@ import type {
   UserPlaylistShareList,
 } from "../types/v2";
 import { clearToken, getToken, notifyUnauthorized } from "./session";
+import { translate } from "../i18n";
 import {
   MAX_QUEUED_MUTATIONS,
   countQueue,
@@ -35,14 +36,12 @@ import {
   writeCache,
 } from "../offline/db";
 import {
-  QUEUED_MUTATION_MESSAGE,
   isOffline,
   markCacheServed,
   reportNetworkFailure,
   reportNetworkSuccess,
   setPending,
 } from "../offline/status";
-
 /** Base URL for the v2 API. Same-origin `/api` by default. */
 export const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
@@ -69,7 +68,7 @@ export function isNetworkError(error: unknown): error is ApiError {
 
 function networkError(): ApiError {
   return new ApiError(
-    "No hi ha connexió amb el servidor.",
+    translate("api.network"),
     0,
     "network_error",
   );
@@ -77,7 +76,7 @@ function networkError(): ApiError {
 
 function offlineUnavailable(): ApiError {
   return new ApiError(
-    "Aquesta acció necessita connexió. Torna-ho a provar quan recuperis la xarxa.",
+    translate("api.offlineUnavailable"),
     0,
     "offline_unavailable",
   );
@@ -114,7 +113,7 @@ export function resolveApiUrl(path: string): string {
 
 export async function parseError(res: Response): Promise<ApiError> {
   let code = `http_${res.status}`;
-  let message = res.statusText || `La petició ha fallat (${res.status}).`;
+  let message = res.statusText || translate("api.requestFailed", { status: res.status });
 
   const text = await res.text();
   if (text) {
@@ -321,8 +320,9 @@ export type MutationResult<T> =
 const MAX_QUEUED_BODY_CHARS = 8 * 1024 * 1024;
 
 /** Shown when the offline mutation queue already holds its maximum entries. */
-export const OFFLINE_QUEUE_FULL_MESSAGE =
-  "La cua sense connexió és plena (200 canvis). Connecta’t per sincronitzar els canvis abans d’afegir-ne més.";
+export function offlineQueueFullMessage(): string {
+  return translate("offline.queueFull");
+}
 
 /**
  * Run a mutation, storing it in the offline queue when the network is down.
@@ -352,7 +352,7 @@ export async function apiMutation<T>(
     setPending(pending);
     if (pending >= MAX_QUEUED_MUTATIONS) {
       throw new ApiError(
-        OFFLINE_QUEUE_FULL_MESSAGE,
+        offlineQueueFullMessage(),
         0,
         "offline_queue_full",
       );
@@ -366,7 +366,7 @@ export async function apiMutation<T>(
     if (!entry) throw error;
 
     setPending(await countQueue());
-    return { queued: true, message: QUEUED_MUTATION_MESSAGE };
+    return { queued: true, message: translate("offline.queuedMutation") };
   }
 }
 
@@ -767,7 +767,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
       else {
         reject(
           new ApiError(
-            "No s’ha pogut llegir la imatge.",
+            translate("api.coverRead"),
             0,
             "cover_read_failed",
           ),
@@ -777,7 +777,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () =>
       reject(
         new ApiError(
-          "No s’ha pogut llegir la imatge.",
+          translate("api.coverRead"),
           0,
           "cover_read_failed",
         ),
@@ -798,14 +798,14 @@ export async function uploadTrackCover(
 ): Promise<MutationResult<TrackCover>> {
   if (file.size > MAX_COVER_BYTES) {
     throw new ApiError(
-      "La imatge supera el límit de 5 MiB.",
+      translate("api.coverTooLarge"),
       0,
       "cover_too_large",
     );
   }
   if (!(COVER_CONTENT_TYPES as readonly string[]).includes(file.type)) {
     throw new ApiError(
-      "Format no admès. Fes servir JPEG, PNG o WebP.",
+      translate("api.coverTypeUnsupported"),
       0,
       "cover_type_unsupported",
     );

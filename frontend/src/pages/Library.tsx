@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Track } from "../types/v2";
 import { formatBytes, formatDate } from "../lib";
+import { intlLocale, useI18n } from "../i18n";
 import { formatLabel } from "../lib/formats";
 import { listTracks, removeFromLibrary } from "../lib/api";
 import {
@@ -65,6 +66,7 @@ export default function Library({
   embedded?: boolean;
 }) {
   const toast = useToast();
+  const { t } = useI18n();
   const { jobs } = useDownloads();
   const { updateTrack } = usePlayer();
   const [items, setItems] = useState<Track[]>([]);
@@ -84,9 +86,9 @@ export default function Library({
   const [addTarget, setAddTarget] = useState<Track | null>(null);
 
   const searchActive = query.length > 0;
-  const noun = kind === "audio" ? "cançons" : "vídeos";
-  const nounSingular = kind === "audio" ? "cançó" : "vídeo";
-  const nounTitle = kind === "audio" ? "cançons" : "vídeos";
+  const noun = kind === "audio" ? t("library.songs") : t("library.videos");
+  const nounSingular =
+    kind === "audio" ? t("library.songOne") : t("library.videoOne");
 
   // A new search always starts from the first page. Adjusting the state during
   // render avoids one fetch with the new query and the previous offset.
@@ -127,12 +129,16 @@ export default function Library({
       setError(
         e instanceof Error
           ? e.message
-          : `No s’han pogut carregar les ${noun}.`,
+          : t(
+              kind === "audio"
+                ? "library.loadFailedSongs"
+                : "library.loadFailedVideos",
+            ),
       );
     } finally {
       setLoading(false);
     }
-  }, [kind, noun, offset, query, sort]);
+  }, [kind, offset, query, sort, t]);
 
   useEffect(() => {
     void refresh();
@@ -161,7 +167,7 @@ export default function Library({
     if (!pendingDelete) return;
     try {
       await removeFromLibrary(pendingDelete.id);
-      toast("Tret de la biblioteca", "success");
+      toast(t("library.removed"), "success");
       setPendingDelete(null);
       // Removing the last item on a page would leave the offset past the end.
       if (items.length === 1 && offset > 0) {
@@ -170,7 +176,10 @@ export default function Library({
         await refresh();
       }
     } catch (e) {
-      toast(e instanceof Error ? e.message : "No s’ha pogut eliminar", "error");
+      toast(
+        e instanceof Error ? e.message : t("library.removeFailed"),
+        "error",
+      );
     }
   }
 
@@ -183,10 +192,10 @@ export default function Library({
       );
       // Keep the docked/full-screen player in step when this row is playing.
       updateTrack(updated);
-      toast("Cançó actualitzada", "success");
+      toast(t("library.trackUpdated"), "success");
       void refresh();
     },
-    [refresh, toast, updateTrack],
+    [refresh, t, toast, updateTrack],
   );
 
   // The API already restricts the page and its total to this media kind, so
@@ -195,7 +204,7 @@ export default function Library({
   const visibleTracks = useMemo(() => {
     if (sort === "title") {
       return [...items].sort((a, b) =>
-        a.title.localeCompare(b.title, "ca", { sensitivity: "base" }),
+        a.title.localeCompare(b.title, intlLocale(), { sensitivity: "base" }),
       );
     }
     return items;
@@ -212,7 +221,9 @@ export default function Library({
 
   const isEmpty = visibleTracks.length === 0;
   const sortLabel =
-    sort === "title" ? "Títol (A–Z)" : "Data de descàrrega";
+    sort === "title"
+      ? t("library.sortTitle")
+      : t("library.sortDownloaded");
   const containerClass = embedded
     ? "w-full space-y-6"
     : "mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6 lg:px-8";
@@ -223,20 +234,20 @@ export default function Library({
 
       <div className="flex items-center justify-end gap-2">
         <Menu
-          label={`Ordena per: ${sortLabel}`}
+          label={t("library.sortBy", { label: sortLabel })}
           icon="sort"
           disabled={loading}
           actions={[
             {
               id: "downloaded",
-              label: "Data de descàrrega",
+              label: t("library.sortDownloaded"),
               icon: "calendar_today",
               selected: sort === "downloaded",
               onSelect: () => changeSort("downloaded"),
             },
             {
               id: "title",
-              label: "Títol (A–Z)",
+              label: t("library.sortTitle"),
               icon: "sort_by_alpha",
               selected: sort === "title",
               onSelect: () => changeSort("title"),
@@ -247,7 +258,10 @@ export default function Library({
 
       {loading ? (
         <div className="flex items-center justify-center gap-3 py-20 text-body-medium text-on-surface-variant">
-          <Spinner /> S’estan carregant les {noun}…
+          <Spinner />{" "}
+          {kind === "audio"
+            ? t("library.loadingSongs")
+            : t("library.loadingVideos")}
         </div>
       ) : (
         <>
@@ -285,17 +299,26 @@ export default function Library({
             searchActive ? (
               <EmptyState
                 icon="search_off"
-                title="Cap resultat per a la cerca"
-                description={`No hi ha cap ${nounSingular} que coincideixi amb «${query}». Prova un altre terme o neteja la cerca.`}
+                title={t("library.searchEmptyTitle")}
+                description={t("library.searchEmptyBody", {
+                  item: nounSingular,
+                  query,
+                })}
               />
             ) : (
               <EmptyState
                 icon={kind === "audio" ? "music_note" : "movie"}
-                title={`Encara no hi ha ${nounTitle}`}
-                description={
+                title={t(
                   kind === "audio"
-                    ? "Les cançons que descarreguis apareixeran aquí."
-                    : "Els vídeos que descarreguis apareixeran aquí."
+                    ? "library.emptyTitleSongs"
+                    : "library.emptyTitleVideos",
+                )}
+                description={
+                  t(
+                    kind === "audio"
+                      ? "library.emptyBodySongs"
+                      : "library.emptyBodyVideos",
+                  )
                 }
               />
             )
@@ -304,7 +327,11 @@ export default function Library({
           {total > PAGE ? (
             <div className="flex items-center justify-between text-body-medium text-on-surface-variant">
               <span>
-                {offset + 1}–{Math.min(offset + PAGE, total)} de {total}
+                {t("library.pageRange", {
+                  from: offset + 1,
+                  to: Math.min(offset + PAGE, total),
+                  total,
+                })}
               </span>
               <div className="flex gap-2">
                 <Button
@@ -313,7 +340,7 @@ export default function Library({
                   disabled={offset === 0}
                   onClick={() => setOffset(Math.max(0, offset - PAGE))}
                 >
-                  Anterior
+                  {t("common.previous")}
                 </Button>
                 <Button
                   variant="outlined"
@@ -321,7 +348,7 @@ export default function Library({
                   disabled={offset + PAGE >= total}
                   onClick={() => setOffset(offset + PAGE)}
                 >
-                  Següent
+                  {t("common.next")}
                 </Button>
               </div>
             </div>
@@ -331,15 +358,14 @@ export default function Library({
 
       <ConfirmDialog
         open={pendingDelete !== null}
-        title="Voleu treure aquest element?"
+        title={t("library.removeTitle")}
         message={
           <>
-            S’amagarà{" "}
+            {t("library.removeBodyPrefix")}
             <span className="font-medium text-on-surface">
               {pendingDelete?.label}
-            </span>{" "}
-            dels vostres {noun}. El fitxer compartit no s’elimina i la
-            descàrrega es conserva a l’historial.
+            </span>
+            {t("library.removeBodySuffix", { items: noun })}
           </>
         }
         onConfirm={confirmDelete}
@@ -377,6 +403,7 @@ function FileRow({
   onAddToPlaylist: () => void;
 }) {
   const toast = useToast();
+  const { t } = useI18n();
   const { current, isPlaying, playTrack, togglePlay } = usePlayer();
   const playerActive = current?.id === item.id;
   const playerPlaying = playerActive && isPlaying;
@@ -397,7 +424,7 @@ function FileRow({
       // Never reuse a thumbnail token for a download: tokens are short-lived.
       const fresh = await refreshToken();
       if (!fresh) {
-        toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
+        toast(t("transfers.prepareFailed"), "error");
         return;
       }
       startDeviceTransfer({
@@ -436,7 +463,7 @@ function FileRow({
         </div>
         <p className="mt-0.5 text-body-small text-on-surface-variant">
           {formatBytes(item.file_size_bytes ?? 0)} ·{" "}
-          {(ext || "fitxer").toUpperCase()} ·{" "}
+          {(ext || t("common.file")).toUpperCase()} ·{" "}
           {credit ? `${credit} · ` : ""}
           {formatLabel(item.format_selector)} · {formatDate(item.downloaded_at)}
         </p>
@@ -445,7 +472,7 @@ function FileRow({
         <div className="flex min-w-0 items-center gap-1.5">
           <IconButton
             variant={playerActive ? "filled" : "tonal"}
-            label={playerPlaying ? "Pausa" : "Reprodueix"}
+            label={playerPlaying ? t("common.pause") : t("common.play")}
             onClick={() =>
               playerActive ? togglePlay() : playTrack(item, queue)
             }
@@ -463,29 +490,29 @@ function FileRow({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Menu
-            label="Més accions"
+            label={t("common.moreActions")}
             actions={[
               {
                 id: "download",
-                label: "Descarrega el fitxer",
+                label: t("common.downloadFile"),
                 icon: "download",
                 onSelect: () => void handleDownload(),
               },
               {
                 id: "add-to-playlist",
-                label: "Afegeix a una llista",
+                label: t("addToPlaylist.title"),
                 icon: "playlist_add",
                 onSelect: onAddToPlaylist,
               },
               {
                 id: "edit",
-                label: "Edita els detalls",
+                label: t("common.editDetails"),
                 icon: "edit",
                 onSelect: onEdit,
               },
               {
                 id: "delete",
-                label: "Treu de la biblioteca",
+                label: t("userPlaylist.removeFromPlaylist"),
                 icon: "delete",
                 danger: true,
                 onSelect: onDelete,

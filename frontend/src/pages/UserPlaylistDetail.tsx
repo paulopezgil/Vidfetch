@@ -6,6 +6,7 @@ import type {
   UserPlaylistDetail as UserPlaylistDetailData,
 } from "../types/v2";
 import { formatDuration } from "../lib";
+import { translate, useI18n } from "../i18n";
 import {
   deleteUserPlaylist,
   getMediaToken,
@@ -35,7 +36,7 @@ import { startDeviceTransfer } from "../downloads/transfers";
 import TransferProgressInline from "../components/TransferProgressInline";
 import { usePlayer } from "../player/PlayerProvider";
 import { setActivePlaylistTitle } from "../navigation";
-import { QUEUED_MUTATION_MESSAGE, isOffline } from "../offline/status";
+import { isOffline } from "../offline/status";
 
 function trackIcon(track: Track): string {
   const mediaType = mediaTypeFor(track);
@@ -66,6 +67,7 @@ export default function UserPlaylistDetail() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { t } = useI18n();
   const { playTrack, updateTrack } = usePlayer();
 
   const [detail, setDetail] = useState<UserPlaylistDetailData | null>(null);
@@ -88,12 +90,12 @@ export default function UserPlaylistDetail() {
       setError(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut carregar la llista de reproducció.",
+          : t("playlistDetail.loadFailed"),
       );
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     setLoading(true);
@@ -117,12 +119,12 @@ export default function UserPlaylistDetail() {
       );
       toast(
         options?.queued
-          ? QUEUED_MUTATION_MESSAGE
-          : "Llista de reproducció actualitzada",
+          ? translate("offline.queuedMutation")
+          : t("userPlaylist.updated"),
         options?.queued ? "info" : "success",
       );
     },
-    [toast],
+    [t, toast],
   );
 
   const handleTrackSaved = useCallback(
@@ -139,9 +141,9 @@ export default function UserPlaylistDetail() {
           : prev,
       );
       updateTrack(updated);
-      toast("Cançó actualitzada", "success");
+      toast(t("library.trackUpdated"), "success");
     },
-    [toast, updateTrack],
+    [t, toast, updateTrack],
   );
 
   const confirmDelete = useCallback(async () => {
@@ -151,7 +153,7 @@ export default function UserPlaylistDetail() {
       // Only the curated playlist rows are removed; tracks stay in the library.
       const result = await deleteUserPlaylist(detail.id);
       toast(
-        result.queued ? result.message : "Llista de reproducció eliminada",
+        result.queued ? result.message : t("playlistDetail.deleted"),
         result.queued ? "info" : "success",
       );
       setDeleteOpen(false);
@@ -160,13 +162,13 @@ export default function UserPlaylistDetail() {
       toast(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut eliminar la llista de reproducció",
+          : t("playlistDetail.deleteFailed"),
         "error",
       );
     } finally {
       setDeleting(false);
     }
-  }, [deleting, detail, navigate, toast]);
+  }, [deleting, detail, navigate, t, toast]);
 
   const removeTrack = useCallback(
     async (track: Track) => {
@@ -184,14 +186,14 @@ export default function UserPlaylistDetail() {
             : prev,
         );
         toast(
-          result.queued ? result.message : "Cançó treta de la llista",
+          result.queued ? result.message : t("userPlaylist.removedTrack"),
           result.queued ? "info" : "success",
         );
       } catch (e) {
         toast(
           e instanceof Error
             ? e.message
-            : "No s’ha pogut treure la cançó de la llista",
+            : t("userPlaylist.removeFailed"),
           "error",
         );
       } finally {
@@ -233,7 +235,7 @@ export default function UserPlaylistDetail() {
         toast(
           e instanceof Error
             ? e.message
-            : "No s’ha pogut desar l’ordre de la llista",
+            : t("userPlaylist.orderFailed"),
           "error",
         );
       } finally {
@@ -246,7 +248,7 @@ export default function UserPlaylistDetail() {
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-3 py-20 text-body-medium text-on-surface-variant">
-        <Spinner /> S’està carregant la llista de reproducció…
+        <Spinner /> {t("playlistDetail.loading")}
       </div>
     );
   }
@@ -259,19 +261,23 @@ export default function UserPlaylistDetail() {
           to="/playlists"
           className="mb-4 inline-flex items-center gap-1.5 text-label-large text-primary hover:text-primary/80"
         >
-          <Icon name="arrow_back" className="text-[20px]" /> Llistes
+          <Icon
+            name="arrow_back"
+            className="text-[20px] rtl:-scale-x-100"
+          />{" "}
+          {t("nav.playlists")}
         </Link>
         <EmptyState
           icon={offline ? "cloud_off" : "playlist_remove"}
           title={
             offline
-              ? "Aquesta llista no està disponible sense connexió"
-              : "No s’ha trobat la llista de reproducció"
+              ? t("playlistDetail.offlineTitle")
+              : t("playlistDetail.notFoundTitle")
           }
           description={
             offline
-              ? "Obre aquesta llista una vegada amb connexió perquè les seves dades es desin al dispositiu."
-              : error ?? "Aquesta llista de reproducció no existeix."
+              ? t("playlistDetail.offlineBody")
+              : error ?? t("playlistDetail.notFoundBody")
           }
           action={
             <Button
@@ -282,7 +288,7 @@ export default function UserPlaylistDetail() {
               }}
             >
               <Icon name="refresh" className="text-[18px]" />
-              Torna-ho a provar
+              {t("common.retry")}
             </Button>
           }
         />
@@ -293,7 +299,7 @@ export default function UserPlaylistDetail() {
   const items = Array.isArray(detail.items) ? detail.items : [];
   // Older payloads have no flag; treat those playlists as the caller's own.
   const isOwner = detail.is_owner ?? true;
-  const ownerLabel = detail.owner_email || "un altre usuari";
+  const ownerLabel = detail.owner_email || t("playlists.otherUser");
 
   function playAll() {
     if (items.length === 0) return;
@@ -304,9 +310,13 @@ export default function UserPlaylistDetail() {
     <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
       <Link
         to="/playlists"
-        className="inline-flex w-fit items-center gap-1.5 rounded-full pr-3 text-label-large text-primary hover:text-primary/80"
+        className="inline-flex w-fit items-center gap-1.5 rounded-full pe-3 text-label-large text-primary hover:text-primary/80"
       >
-        <Icon name="arrow_back" className="text-[20px]" /> Llistes
+        <Icon
+          name="arrow_back"
+          className="text-[20px] rtl:-scale-x-100"
+        />{" "}
+        {t("nav.playlists")}
       </Link>
 
       <Card variant="outlined" className="p-4 sm:p-6">
@@ -322,13 +332,18 @@ export default function UserPlaylistDetail() {
                   {detail.name}
                 </h1>
                 <p className="mt-1 text-body-medium text-on-surface-variant">
-                  {items.length} {items.length === 1 ? "cançó" : "cançons"}
+                  {items.length}{" "}
+                  {t(
+                    items.length === 1
+                      ? "library.songOne"
+                      : "library.songMany",
+                  )}
                 </p>
                 {!isOwner ? (
                   <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-secondary-container px-3 py-1 text-label-medium text-on-secondary-container">
                     <Icon name="share" className="shrink-0 text-[16px]" />
                     <span className="truncate">
-                      Compartida per {ownerLabel}
+                      {t("playlists.sharedBy", { owner: ownerLabel })}
                     </span>
                   </p>
                 ) : null}
@@ -340,23 +355,23 @@ export default function UserPlaylistDetail() {
               </div>
               {isOwner ? (
                 <Menu
-                  label="Opcions de la llista"
+                  label={t("userPlaylist.options")}
                   actions={[
                     {
                       id: "share",
-                      label: "Comparteix",
+                      label: t("share.share"),
                       icon: "share",
                       onSelect: () => setShareOpen(true),
                     },
                     {
                       id: "edit",
-                      label: "Edita els detalls",
+                      label: t("common.editDetails"),
                       icon: "edit",
                       onSelect: () => setEditOpen(true),
                     },
                     {
                       id: "delete",
-                      label: "Elimina la llista",
+                      label: t("userPlaylist.delete"),
                       icon: "delete",
                       onSelect: () => setDeleteOpen(true),
                     },
@@ -368,7 +383,7 @@ export default function UserPlaylistDetail() {
             <div className="mt-6 flex flex-wrap items-center gap-2">
               <Button onClick={playAll} disabled={items.length === 0}>
                 <Icon name="play_arrow" className="text-[18px]" />
-                Reprodueix
+                {t("common.play")}
               </Button>
               {isOwner ? (
                 <Button
@@ -376,7 +391,7 @@ export default function UserPlaylistDetail() {
                   onClick={() => navigate(`/playlists/${detail.id}/add`)}
                 >
                   <Icon name="playlist_add" className="text-[18px]" />
-                  Afegeix cançons
+                  {t("nav.addTracks")}
                 </Button>
               ) : null}
             </div>
@@ -408,11 +423,11 @@ export default function UserPlaylistDetail() {
       ) : (
         <EmptyState
           icon="queue_music"
-          title="Aquesta llista és buida"
+          title={t("userPlaylist.emptyTitle")}
           description={
             isOwner
-              ? "Afegeix cançons de la vostra biblioteca per començar a escoltar-les en ordre."
-              : "El propietari encara no hi ha afegit cap cançó."
+              ? t("userPlaylist.emptyOwnerBody")
+              : t("userPlaylist.emptyOtherBody")
           }
           action={
             isOwner ? (
@@ -421,7 +436,7 @@ export default function UserPlaylistDetail() {
                 onClick={() => navigate(`/playlists/${detail.id}/add`)}
               >
                 <Icon name="playlist_add" className="text-[18px]" />
-                Afegeix cançons
+                {t("nav.addTracks")}
               </Button>
             ) : undefined
           }
@@ -457,16 +472,17 @@ export default function UserPlaylistDetail() {
       {isOwner ? (
         <ConfirmDialog
           open={deleteOpen}
-          title="Voleu eliminar la llista de reproducció?"
+          title={t("playlistDetail.confirmDeleteTitle")}
           message={
             <>
-              S’eliminarà{" "}
-              <span className="font-medium text-on-surface">{detail.name}</span>.
-              Les cançons continuen a la vostra biblioteca; els fitxers
-              multimèdia compartits no s’eliminen.
+              {t("playlistDetail.confirmDeletePrefix")}
+              <span className="font-medium text-on-surface">{detail.name}</span>
+              . {t("userPlaylist.confirmDeleteSuffix")}
             </>
           }
-          confirmLabel={deleting ? "Eliminant…" : "Elimina"}
+          confirmLabel={
+            deleting ? t("userPlaylist.deleting") : t("common.delete")
+          }
           onConfirm={() => void confirmDelete()}
           onCancel={() => {
             if (!deleting) setDeleteOpen(false);
@@ -520,6 +536,7 @@ function PlaylistTrackRow({
   const mediaType = mediaTypeFor(track);
   const isImage = mediaType === "image";
   const toast = useToast();
+  const { t } = useI18n();
   const [downloading, setDownloading] = useState(false);
 
   async function handleDownload() {
@@ -528,7 +545,7 @@ function PlaylistTrackRow({
     try {
       const fresh = await getMediaToken(track.asset_id);
       if (!fresh?.url) {
-        toast("No s’ha pogut preparar el fitxer per descarregar.", "error");
+        toast(t("transfers.prepareFailed"), "error");
         return;
       }
       startDeviceTransfer({
@@ -541,7 +558,7 @@ function PlaylistTrackRow({
       toast(
         e instanceof Error
           ? e.message
-          : "No s’ha pogut preparar el fitxer per descarregar.",
+          : t("transfers.prepareFailed"),
         "error",
       );
     } finally {
@@ -551,7 +568,7 @@ function PlaylistTrackRow({
 
   return (
     <li className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
-      <span className="w-6 shrink-0 text-right text-label-medium tabular-nums text-on-surface-variant">
+      <span className="w-6 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
         {index + 1}
       </span>
       <Thumbnail src={src} icon={trackIcon(track)} className="h-12 w-12" />
@@ -576,14 +593,14 @@ function PlaylistTrackRow({
           {!readOnly ? (
             <>
               <IconButton
-                label="Mou amunt"
+                label={t("userPlaylist.moveUp")}
                 onClick={onMoveUp}
                 disabled={index === 0 || reordering || removing}
               >
                 <Icon name="arrow_upward" className="text-[20px]" />
               </IconButton>
               <IconButton
-                label="Mou avall"
+                label={t("userPlaylist.moveDown")}
                 onClick={onMoveDown}
                 disabled={index === total - 1 || reordering || removing}
               >
@@ -593,7 +610,7 @@ function PlaylistTrackRow({
           ) : null}
           <IconButton
             variant={playerActive ? "filled" : "tonal"}
-            label={playerPlaying ? "Pausa" : "Reprodueix"}
+            label={playerPlaying ? t("common.pause") : t("common.play")}
             onClick={() =>
               playerActive ? togglePlay() : playTrack(track, queue)
             }
@@ -613,13 +630,13 @@ function PlaylistTrackRow({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Menu
-            label="Més accions"
+            label={t("common.moreActions")}
             actions={[
               ...(!isImage
                 ? [
                     {
                       id: "download",
-                      label: "Descarrega el fitxer",
+                      label: t("common.downloadFile"),
                       icon: "download",
                       onSelect: () => void handleDownload(),
                     },
@@ -629,13 +646,13 @@ function PlaylistTrackRow({
                 ? [
                     {
                       id: "edit",
-                      label: "Edita els detalls",
+                      label: t("common.editDetails"),
                       icon: "edit",
                       onSelect: onEdit,
                     },
                     {
                       id: "remove",
-                      label: "Treu de la llista",
+                      label: t("userPlaylist.removeFromPlaylist"),
                       icon: "playlist_remove",
                       danger: true,
                       onSelect: onRemove,

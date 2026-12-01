@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { Track, TrackUpdate } from "../types/v2";
 import { updateTrack } from "../lib/api";
+import { useI18n } from "../i18n";
 import Button from "./Button";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
@@ -52,6 +53,7 @@ export default function GroupEditDialog({
   onClose,
   onApplied,
 }: GroupEditDialogProps) {
+  const { t } = useI18n();
   const headingId = useId();
   const errorId = useId();
 
@@ -142,17 +144,17 @@ export default function GroupEditDialog({
     if (!requiredValue) {
       setError(
         editingAlbum
-          ? "Cal un nom per a l’àlbum."
-          : "Cal un nom per a l’artista.",
+          ? t("groupEdit.albumRequired")
+          : t("groupEdit.artistRequired"),
       );
       return;
     }
     if (requiredValue.length > FIELD_MAX) {
-      setError(`El nom no pot superar els ${FIELD_MAX} caràcters.`);
+      setError(t("common.nameTooLong", { max: FIELD_MAX }));
       return;
     }
     if (editingAlbum && trimmedArtist.length > FIELD_MAX) {
-      setError(`El nom no pot superar els ${FIELD_MAX} caràcters.`);
+      setError(t("common.nameTooLong", { max: FIELD_MAX }));
       return;
     }
 
@@ -177,7 +179,10 @@ export default function GroupEditDialog({
       if (failed > 0) {
         // Allow a retry without discarding the typed values.
         setError(
-          `No s’han pogut desar ${failed} de ${tracks.length} cançons. Torna-ho a provar.`,
+          t("groupEdit.partialFailed", {
+            failed,
+            total: tracks.length,
+          }),
         );
         onApplied(failed);
         return;
@@ -188,7 +193,7 @@ export default function GroupEditDialog({
       setError(
         e instanceof Error
           ? e.message
-          : "No s’han pogut desar els canvis del grup.",
+          : t("groupEdit.saveFailed"),
       );
     } finally {
       setBusy(false);
@@ -215,15 +220,21 @@ export default function GroupEditDialog({
           <div className="flex items-start justify-between gap-2 px-6 pt-5">
             <div className="min-w-0">
               <h2 id={headingId} className="text-headline-small">
-                {editingAlbum ? "Edita l’àlbum" : "Edita el grup"}
+                {editingAlbum ? t("groupEdit.albumTitle") : t("groupEdit.groupTitle")}
               </h2>
               <p className="mt-0.5 text-body-small text-on-surface-variant">
-                {editingAlbum
-                  ? `S’aplicarà a ${tracks.length} ${tracks.length === 1 ? "cançó" : "cançons"}. L’artista és opcional.`
-                  : `S’aplicarà a ${tracks.length} ${tracks.length === 1 ? "cançó" : "cançons"}.`}
+                {t("groupEdit.applies", {
+                  count: tracks.length,
+                  songs: t(
+                    tracks.length === 1
+                      ? "library.songOne"
+                      : "library.songMany",
+                  ),
+                })}{" "}
+                {editingAlbum ? t("groupEdit.artistOptionalNote") : null}
               </p>
             </div>
-            <IconButton label="Tanca" onClick={requestClose} disabled={busy}>
+            <IconButton label={t("common.close")} onClick={requestClose} disabled={busy}>
               <Icon name="close" className="text-[20px]" />
             </IconButton>
           </div>
@@ -232,7 +243,7 @@ export default function GroupEditDialog({
             {editingAlbum ? (
               <TextField
                 id="group-album"
-                label="Àlbum"
+                label={t("groupEdit.album")}
                 value={album}
                 maxLength={FIELD_MAX}
                 disabled={busy}
@@ -244,7 +255,11 @@ export default function GroupEditDialog({
 
             <TextField
               id="group-artist"
-              label={editingAlbum ? "Artista (opcional)" : "Artista"}
+              label={
+                editingAlbum
+                  ? t("groupEdit.artistOptional")
+                  : t("groupEdit.artist")
+              }
               value={artist}
               maxLength={FIELD_MAX}
               disabled={busy}
@@ -271,11 +286,11 @@ export default function GroupEditDialog({
               onClick={requestClose}
               disabled={busy}
             >
-              Cancel·la
+              {t("common.cancel")}
             </Button>
             <Button type="submit" variant="filled" disabled={busy}>
               {busy ? <Spinner className="text-[18px]" /> : null}
-              Aplica
+              {t("common.apply")}
             </Button>
           </div>
         </form>

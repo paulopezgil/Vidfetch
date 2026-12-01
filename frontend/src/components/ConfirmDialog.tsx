@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 import Button from "./Button";
 
 interface ConfirmDialogProps {
@@ -19,11 +20,12 @@ export default function ConfirmDialog({
   open,
   title,
   message,
-  confirmLabel = "Elimina",
+  confirmLabel,
   danger = true,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { t } = useI18n();
   const titleId = useId();
   const messageId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -94,10 +96,10 @@ export default function ConfirmDialog({
         </div>
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="text" onClick={onCancel} autoFocus>
-            Cancel·la
+            {t("common.cancel")}
           </Button>
           <Button variant={danger ? "danger" : "filled"} onClick={onConfirm}>
-            {confirmLabel}
+            {confirmLabel ?? t("common.delete")}
           </Button>
         </div>
       </div>

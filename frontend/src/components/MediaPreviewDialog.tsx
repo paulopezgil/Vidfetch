@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { useImageCache } from "../offline/images";
+import { useI18n } from "../i18n";
 import IconButton from "./IconButton";
 import Icon from "./Icon";
 
@@ -32,6 +33,7 @@ export default function MediaPreviewDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const { t } = useI18n();
   useImageCache(open ? src : null);
 
   useEffect(() => {
@@ -95,7 +97,7 @@ export default function MediaPreviewDialog({
           >
             {title}
           </h2>
-          <IconButton label="Tanca" onClick={onClose}>
+          <IconButton label={t("common.close")} onClick={onClose}>
             <Icon name="close" className="text-[20px]" />
           </IconButton>
         </div>

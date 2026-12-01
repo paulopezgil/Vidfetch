@@ -11,6 +11,7 @@ import {
 import type { CreateDownloadPayload, DownloadJob } from "../types/v2";
 import { isActiveJob } from "../types/v2";
 import { cancelDownload, createDownload, listDownloads } from "../lib/api";
+import { translate } from "../i18n";
 
 /** Fast cadence while at least one job is queued or running. */
 const POLL_ACTIVE_MS = 1500;
@@ -51,7 +52,7 @@ export function useDownloads(): DownloadsValue {
 function messageOf(error: unknown): string {
   return error instanceof Error
     ? error.message
-    : "No s’han pogut carregar les descàrregues.";
+    : translate("downloads.loadFailed");
 }
 
 /**

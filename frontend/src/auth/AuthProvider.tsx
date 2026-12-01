@@ -31,6 +31,7 @@ import { clearCachedResponsesAndQueue } from "../offline/db";
 import { isOffline, resetOfflineStatus } from "../offline/status";
 import { flushQueue, resetQueueFlush } from "../offline/sync";
 import { setActivePlaylistTitle } from "../navigation";
+import { translate, type MessageKey } from "../i18n";
 
 interface AuthContextValue {
   /** Bearer token for the current session. `null` when signed out. */
@@ -53,25 +54,25 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** Human-readable copy for the stable API error codes. */
-const authErrorMessages: Record<string, string> = {
-  invalid_credentials: "El correu o la contrasenya no són correctes.",
-  email_taken: "Ja existeix un compte amb aquest correu electrònic.",
-  weak_password:
-    "La contrasenya és massa feble. Fes servir com a mínim 8 caràcters.",
-  invalid_email: "L’adreça de correu electrònic no és vàlida.",
-  session_expired: "La sessió ha caducat. Torna a iniciar sessió.",
-  approval_required: "El teu compte encara no està aprovat.",
-  admin_required: "Aquesta acció requereix permisos d’administració.",
-  invalid_request: "Revisa les dades introduïdes i torna-ho a provar.",
+/** Translation keys for the stable API error codes. */
+const authErrorKeys: Record<string, MessageKey> = {
+  invalid_credentials: "auth.errorInvalidCredentials",
+  email_taken: "auth.errorEmailTaken",
+  weak_password: "auth.errorWeakPassword",
+  invalid_email: "auth.errorInvalidEmail",
+  session_expired: "auth.errorSessionExpired",
+  approval_required: "auth.errorApprovalRequired",
+  admin_required: "auth.errorAdminRequired",
+  invalid_request: "auth.errorInvalidRequest",
 };
 
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
-    return authErrorMessages[error.code] ?? error.message;
+    const key = authErrorKeys[error.code];
+    return key ? translate(key) : error.message;
   }
   if (error instanceof Error) return error.message;
-  return "S'ha produït un error inesperat.";
+  return translate("auth.errorUnexpected");
 }
 
 /** True when the response says the session is gone for good. */

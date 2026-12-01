@@ -6,6 +6,7 @@ import {
   useTransfers,
   type TransferItem,
 } from "../downloads/transfers";
+import { translate, useI18n } from "../i18n";
 import Card from "./Card";
 import Icon from "./Icon";
 import IconButton from "./IconButton";
@@ -21,12 +22,15 @@ function iconFor(item: TransferItem): string {
 function statusText(item: TransferItem): string {
   switch (item.status) {
     case "queued":
-      return "En cua";
+      return translate("transfers.queued");
     case "downloading": {
       const parts = [
-        "S’està enviant el fitxer en lots…",
+        translate("transfers.sending"),
         item.total !== null && item.total > 0
-          ? `${formatBytes(item.received)} de ${formatBytes(item.total)}`
+          ? translate("transfers.bytesOf", {
+              received: formatBytes(item.received),
+              total: formatBytes(item.total),
+            })
           : formatBytes(item.received),
       ];
       const speed = formatSpeed(item.speed);
@@ -34,11 +38,11 @@ function statusText(item: TransferItem): string {
       return parts.join(" · ");
     }
     case "done":
-      return "Transferència completada";
+      return translate("transfers.completed");
     case "failed":
-      return item.error ?? "No s’ha pogut enviar el fitxer.";
+      return item.error ?? translate("transfers.failedSend");
     case "cancelled":
-      return "Transferència cancel·lada.";
+      return translate("transfers.cancelled");
     default:
       return "";
   }
@@ -59,6 +63,7 @@ function itemPercent(item: TransferItem): number | null {
  * running, failed or recently completed.
  */
 export default function TransferPanel() {
+  const { t } = useI18n();
   const { items, summary } = useTransfers();
   if (items.length === 0) return null;
 
@@ -66,24 +71,31 @@ export default function TransferPanel() {
   const speed = formatSpeed(summary.speedBytesPerSecond);
   const totalLabel =
     summary.totalBytes > 0
-      ? `${formatBytes(summary.receivedBytes)} de ${formatBytes(summary.totalBytes)}`
+      ? t("transfers.bytesOf", {
+          received: formatBytes(summary.receivedBytes),
+          total: formatBytes(summary.totalBytes),
+        })
       : formatBytes(summary.receivedBytes);
 
   return (
     <Card variant="outlined" className="space-y-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-title-medium text-on-surface">
-          Transferències al dispositiu
+          {t("transfers.panelTitle")}
         </h2>
         <span className="text-label-medium tabular-nums text-on-surface-variant">
-          {summary.completed}/{summary.total} fitxers · {summary.percent} %
+          {t("transfers.summary", {
+            completed: summary.completed,
+            total: summary.total,
+            percent: summary.percent,
+          })}
         </span>
       </div>
 
       <div className="space-y-2">
         <ProgressBar
           value={summary.percent}
-          label="Progrés de les transferències"
+          label={t("transfers.panelProgress")}
         />
         <p
           className="text-label-medium text-on-surface-variant"
@@ -91,7 +103,7 @@ export default function TransferPanel() {
         >
           {totalLabel}
           {speed ? ` · ${speed}` : null}
-          {active ? " · S’està enviant el fitxer en lots…" : null}
+          {active ? ` · ${t("transfers.sending")}` : null}
         </p>
       </div>
 
@@ -116,8 +128,8 @@ export default function TransferPanel() {
                   </p>
                   <p className="text-label-small text-on-surface-variant">
                     {item.destination === "offline"
-                      ? "Per a ús sense connexió"
-                      : "Fitxer per al dispositiu"}
+                      ? t("transfers.destinationOffline")
+                      : t("transfers.destinationDevice")}
                     {percent !== null && item.status !== "done"
                       ? ` · ${percent} %`
                       : null}
@@ -127,7 +139,7 @@ export default function TransferPanel() {
                   {transferring ? (
                     <IconButton
                       size="sm"
-                      label="Cancel·la la transferència"
+                      label={t("transfers.cancelAria")}
                       onClick={() => cancelTransfer(item.id)}
                     >
                       <Icon name="close" className="text-[20px]" />
@@ -137,15 +149,15 @@ export default function TransferPanel() {
                     <>
                       <IconButton
                         size="sm"
-                        label="Reprèn"
-                        title="Reprèn la transferència"
+                        label={t("transfers.retry")}
+                        title={t("transfers.retryAria")}
                         onClick={() => retryTransfer(item.id)}
                       >
                         <Icon name="refresh" className="text-[20px]" />
                       </IconButton>
                       <IconButton
                         size="sm"
-                        label="Descarta la transferència"
+                        label={t("transfers.dismiss")}
                         onClick={() => dismissTransfer(item.id)}
                       >
                         <Icon name="delete" className="text-[20px]" />
@@ -167,7 +179,7 @@ export default function TransferPanel() {
                       ? "completed"
                       : undefined
                 }
-                label={`Progrés de la transferència de «${item.title}»`}
+                label={t("transfers.progressAria", { title: item.title })}
               />
               <p
                 className={`text-label-small ${

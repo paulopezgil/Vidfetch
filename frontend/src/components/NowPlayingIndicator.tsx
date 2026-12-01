@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n";
+
 /**
  * Animated bars marking the row that is currently playing.
  *
@@ -11,11 +13,12 @@ export default function NowPlayingIndicator({
 }: {
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <span
       role="img"
-      aria-label="S’està reproduint"
-      title="S’està reproduint"
+      aria-label={t("nowPlaying.playing")}
+      title={t("nowPlaying.playing")}
       className={`now-playing-indicator shrink-0 ${className}`}
     >
       <span aria-hidden="true" className="now-playing-bar" />
