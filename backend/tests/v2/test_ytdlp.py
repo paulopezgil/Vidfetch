@@ -256,6 +256,154 @@ def test_get_info_maps_and_redacts_ytdlp_errors(settings, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# music metadata
+# ---------------------------------------------------------------------------
+
+
+def test_music_metadata_prefers_track_artist_and_album():
+    info = {
+        "track": "  Song   Name ",
+        "title": "Song Name (Official Video)",
+        "artist": " Band - Topic ",
+        "album": " Record ",
+        "channel": "Band - Topic",
+    }
+
+    assert ytdlp.music_metadata(info) == {
+        "title": "Song Name",
+        "artist": "Band",
+        "album": "Record",
+    }
+
+
+def test_music_metadata_artist_falls_back_through_creators():
+    assert ytdlp.music_metadata(
+        {"title": "Clip", "creator": "Creator", "uploader": "Uploader"}
+    )["artist"] == "Creator"
+    assert ytdlp.music_metadata(
+        {"title": "Clip", "uploader": "Uploader", "channel": "Channel"}
+    )["artist"] == "Uploader"
+    assert ytdlp.music_metadata(
+        {"title": "Clip", "channel": "Channel"}
+    )["artist"] == "Channel"
+    assert ytdlp.music_metadata(
+        {"title": "Clip"}, fallback_artist=" Fallback   Artist "
+    )["artist"] == "Fallback Artist"
+    assert ytdlp.music_metadata({"title": "Clip"})["artist"] == ""
+
+
+def test_music_metadata_cleans_topic_and_vevo_suffixes():
+    assert ytdlp.music_metadata(
+        {"artist": "Some Band - Topic"}
+    )["artist"] == "Some Band"
+    assert ytdlp.music_metadata(
+        {"artist": "Some Band-Topic"}
+    )["artist"] == "Some Band"
+    assert ytdlp.music_metadata({"artist": "ArtistVEVO"})["artist"] == "Artist"
+    # A bare "VEVO" is not a suffix with a remainder: keep it.
+    assert ytdlp.music_metadata({"artist": "VEVO"})["artist"] == "VEVO"
+    assert ytdlp.music_metadata({"artist": " - Topic "})["artist"] == ""
+
+
+def test_music_metadata_empty_and_whitespace_values():
+    assert ytdlp.music_metadata(
+        {"track": "   ", "title": "  ", "artist": " ", "album": "\t"}
+    ) == {"title": "download", "artist": "", "album": ""}
+
+
+def test_music_metadata_album_falls_back_to_playlist_title():
+    music = ytdlp.music_metadata(
+        {"title": "Clip"}, fallback_album="  My   Playlist "
+    )
+
+    assert music["album"] == "My Playlist"
+    # A real album always wins over the playlist fallback.
+    assert ytdlp.music_metadata(
+        {"title": "Clip", "album": "Real Album"},
+        fallback_album="My Playlist",
+    )["album"] == "Real Album"
+
+
+def test_music_metadata_does_not_mutate_the_input():
+    info = {
+        "title": "Clip",
+        "artist": "Band - Topic",
+        "album": "Record",
+        "channel": "Ignored",
+    }
+
+    result = ytdlp.music_metadata(
+        info, fallback_artist="Fallback", fallback_album="Fallback album"
+    )
+
+    assert result == {"title": "Clip", "artist": "Band", "album": "Record"}
+    assert info == {
+        "title": "Clip",
+        "artist": "Band - Topic",
+        "album": "Record",
+        "channel": "Ignored",
+    }
+
+
+def test_normalise_info_preserves_video_music_fields(settings):
+    info = {
+        "_type": "video",
+        "id": "vid1",
+        "title": "Song (Official Video)",
+        "track": "Song",
+        "artist": " Band ",
+        "creator": "Creator",
+        "album": " Record ",
+        "uploader": "Uploader",
+        "channel": "Channel",
+    }
+
+    out = ytdlp._normalise_info(info, settings)
+
+    assert out["track"] == "Song"
+    assert out["artist"] == "Band"
+    assert out["creator"] == "Creator"
+    assert out["album"] == "Record"
+    assert out["uploader"] == "Uploader"
+    # The existing contract still exposes the uploader as the channel.
+    assert out["channel"] == "Uploader"
+
+
+def test_normalise_info_playlist_entries_keep_music_fields(settings):
+    info = {
+        "_type": "playlist",
+        "id": "PL1",
+        "title": "List",
+        "extractor_key": "Youtube",
+        "playlist_count": 2,
+        "entries": [
+            {
+                "id": "one",
+                "title": "A",
+                "url": "https://example.test/a",
+                "track": "Song A",
+                "artist": "Band A",
+                "album": "Record A",
+            },
+            {"id": "two", "title": "B", "url": "https://example.test/b"},
+        ],
+    }
+
+    out = ytdlp._normalise_info(info, settings)
+
+    first, second = out["entries"]
+    assert (first["track"], first["artist"], first["album"]) == (
+        "Song A",
+        "Band A",
+        "Record A",
+    )
+    # Entries without the tags keep the previous shape.
+    assert "track" not in second
+    assert "artist" not in second
+    assert "album" not in second
+
+
+# ---------------------------------------------------------------------------
 # formats, intent, progress
 # ---------------------------------------------------------------------------
 
@@ -472,6 +620,75 @@ def test_download_video_reports_progress_and_returns_result(
     assert opts["socket_timeout"] == 30
     assert opts["format"] == ytdlp.format_spec("720p")
     assert opts["merge_output_format"] == "mp4"
+
+
+def test_download_video_returns_cleaned_music_metadata(tmp_path, settings, monkeypatch):
+    def factory(opts, url, download):
+        path = Path(
+            opts["outtmpl"].replace("%(id)s", "vid1").replace("%(ext)s", "m4a")
+        )
+        path.write_bytes(b"media-bytes")
+        return {
+            "id": "vid1",
+            "title": "Song Name (Official Video)",
+            "track": " Song  Name ",
+            "artist": "Band - Topic",
+            "album": "Record",
+            "channel": "Band - Topic",
+            "ext": "m4a",
+            "extractor_key": "Youtube",
+            "requested_downloads": [{"filepath": str(path)}],
+        }
+
+    _install_ydl(monkeypatch, factory)
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "audio",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+    )
+
+    assert result["title"] == "Song Name"
+    assert result["artist"] == "Band"
+    assert result["album"] == "Record"
+
+
+def test_download_video_music_metadata_falls_back_to_channel(
+    tmp_path, settings, monkeypatch
+):
+    def factory(opts, url, download):
+        path = Path(
+            opts["outtmpl"].replace("%(id)s", "vid1").replace("%(ext)s", "mp4")
+        )
+        path.write_bytes(b"media-bytes")
+        return {
+            "id": "vid1",
+            "title": "Clip",
+            "uploader": "Some Band - Topic",
+            "ext": "mp4",
+            "extractor_key": "Youtube",
+            "requested_downloads": [{"filepath": str(path)}],
+        }
+
+    _install_ydl(monkeypatch, factory)
+
+    result = ytdlp.download_video(
+        "https://example.test/v",
+        "best",
+        False,
+        tmp_path / "work",
+        lambda payload: None,
+        lambda: False,
+        settings,
+    )
+
+    assert result["title"] == "Clip"
+    assert result["artist"] == "Some Band"
+    assert result["album"] == ""
 
 
 def test_download_video_mp3_uses_audio_extraction(tmp_path, settings, monkeypatch):
