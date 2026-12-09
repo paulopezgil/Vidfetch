@@ -19,21 +19,14 @@ The root `README.md` documents the shipped application.
 
 Worktrees live inside the main checkout under `.worktrees/` (gitignored).
 
-| Branch | Worktree | Owner |
-| --- | --- | --- |
-| `main` | main checkout, during release only | Orchestrator |
-| `dev` | main checkout | Orchestrator |
-| `dev-backend` | `.worktrees/backend` | Backend agent |
-| `dev-frontend` | `.worktrees/frontend` | Frontend agent |
-
-- One branch per worktree.
-- Merge into a branch from the worktree that has it checked out.
-- Backend agent edits only `backend/**`; frontend agent edits only
-  `frontend/**`. Database migrations (`db/`), root Docker/CI, and docs are
-  orchestrated at the `dev` level.
-- After changing agent files on `dev`, sync the worktrees with
-  `git -C .worktrees/backend merge dev` and
-  `git -C .worktrees/frontend merge dev`.
+- One worktree per issue: `.worktrees/<type>/<issue>-<slug>` holds the
+  `<type>/<issue>-<slug>` branch, cut from `origin/dev` by
+  `.vibe/skills/git/scripts/spawn-builder.sh`. Remove the worktree after the PR
+  is merged.
+- `main` and `dev` stay in the main checkout. `dev` is the integration branch;
+  `main` is only touched during a release.
+- A Builder edits only the files its plan covers. `db/`, root Docker/CI and
+  `docs/` are not off-limits, but the plan calls them out so review sees them.
 
 ## Versioning and commits
 
@@ -49,7 +42,10 @@ Worktrees live inside the main checkout under `.worktrees/` (gitignored).
   `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`, `test:`, `build:`, `ci:`.
   Never put version numbers on development or feature commits.
 - One commit per bounded agent prompt; leave the tree clean.
-- Merge feature branches into `dev` with `--no-ff` and a conventional message.
+- Feature branches reach `dev` as squash-merged PRs
+  (`gh pr merge <n> --squash`), so the PR title alone becomes the commit.
+  `dev` → `main` is a human release PR merged with a merge commit, per
+  `.vibe/skills/git/references/release.md`.
 - The operational branch/worktree/release rules are recorded in the
   **`git` skill** (`.vibe/skills/git/`). Load it before
   branching, merging, releasing, tagging, pushing or opening GitHub issues/PRs.
@@ -84,23 +80,7 @@ Worktrees live inside the main checkout under `.worktrees/` (gitignored).
 
 ## Verification
 
-From the relevant worktree:
-
-```bash
-# Backend
-python3 -m pytest backend/tests -q
-python3 -c "import backend.app.main"
-
-# Backend with real PostgreSQL (migrated throwaway DB)
-TEST_DATABASE_URL=postgresql://... python3 -m pytest backend/tests -q
-
-# Frontend
-cd frontend && npm run build
-# serve-check: npm run preview + curl -> 200
-
-# Integrated v2
-./scripts/check_v2.sh
-```
+The commands live in `## Project` below.
 
 - Tests must be real. No `xfail`, `assert True`, or “did not raise” tests.
 - Integration tests are gated by `TEST_DATABASE_URL`; the DB must have
