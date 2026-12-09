@@ -23,6 +23,10 @@ export interface PlayerContextValue {
   queue: Track[];
   /** Position of `current` inside `queue`. */
   index: number;
+  /** Whether auto-advance walks a shuffled order of `queue`. */
+  shuffle: boolean;
+  /** Whether `next` has somewhere to go, following the active play order. */
+  hasNext: boolean;
   isPlaying: boolean;
   position: number;
   duration: number;
@@ -46,6 +50,12 @@ export interface PlayerContextValue {
   togglePlay: () => void;
   next: () => void;
   previous: () => void;
+  /**
+   * Turn shuffle on or off. The queue keeps its items and the current track, so
+   * toggling never interrupts playback; only the order `next`/`previous` follow
+   * changes.
+   */
+  setShuffle: (shuffle: boolean) => void;
   seek: (seconds: number) => void;
   setVolume: (volume: number) => void;
   /**
@@ -107,6 +117,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
   const [index, setIndex] = useState(0);
+  const [shuffle, setShuffleState] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -125,6 +136,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playingRef = useRef(false);
   const queueRef = useRef<Track[]>([]);
   const indexRef = useRef(0);
+  const shuffleRef = useRef(false);
+  /**
+   * Play order as indices into `queueRef`. Rebuilt when the queue itself
+   * changes or shuffle is toggled, never on a plain advance: that is what keeps
+   * a shuffled order stable while playback walks it.
+   */
+  const orderRef = useRef<number[]>([]);
   const volumeRef = useRef(1);
   const expiresAtRef = useRef(0);
   const loadIdRef = useRef(0);
@@ -161,12 +179,57 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return video;
   }, []);
 
-  const applyQueue = useCallback((nextQueue: Track[], nextIndex: number) => {
-    queueRef.current = nextQueue;
-    indexRef.current = nextIndex;
-    setQueue(nextQueue);
-    setIndex(nextIndex);
-  }, []);
+  /**
+   * Order to walk `queue` in. Shuffled orders keep the current track first so
+   * turning shuffle on mid-track never jumps away from what is playing.
+   */
+  const buildOrder = useCallback(
+    (length: number, startIndex: number, shuffleOn: boolean): number[] => {
+      const indices = Array.from({ length }, (_, position) => position);
+      if (!shuffleOn || length < 2) return indices;
+      const rest = indices.filter((position) => position !== startIndex);
+      for (let position = rest.length - 1; position > 0; position -= 1) {
+        const swap = Math.floor(Math.random() * (position + 1));
+        [rest[position], rest[swap]] = [rest[swap], rest[position]];
+      }
+      const valid = startIndex >= 0 && startIndex < length;
+      return valid ? [startIndex, ...rest] : rest;
+    },
+    [],
+  );
+
+  const applyQueue = useCallback(
+    (nextQueue: Track[], nextIndex: number) => {
+      const keepsOrder =
+        nextQueue === queueRef.current &&
+        orderRef.current.length === nextQueue.length;
+      queueRef.current = nextQueue;
+      indexRef.current = nextIndex;
+      if (!keepsOrder) {
+        orderRef.current = buildOrder(
+          nextQueue.length,
+          nextIndex,
+          shuffleRef.current,
+        );
+      }
+      setQueue(nextQueue);
+      setIndex(nextIndex);
+    },
+    [buildOrder],
+  );
+
+  /** Position of the current track inside the play order, or -1 when absent. */
+  const orderPosition = useCallback((): number => {
+    const order = orderRef.current;
+    if (order.length !== queueRef.current.length) {
+      orderRef.current = buildOrder(
+        queueRef.current.length,
+        indexRef.current,
+        shuffleRef.current,
+      );
+    }
+    return orderRef.current.indexOf(indexRef.current);
+  }, [buildOrder]);
 
   /** Revoke the object URL of the previous local copy, if any. */
   const releaseBlobUrl = useCallback(() => {
@@ -305,8 +368,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const currentQueue = queueRef.current;
       if (currentQueue.length === 0) return;
 
-      const nextIndex = indexRef.current + 1;
-      if (nextIndex >= currentQueue.length) {
+      const nextIndex = (() => {
+        const position = orderPosition();
+        if (position < 0) return -1;
+        return position + 1 < orderRef.current.length
+          ? orderRef.current[position + 1]
+          : -1;
+      })();
+      if (nextIndex < 0) {
         // End of the queue: stop on the last item instead of looping.
         const media = mediaRef.current;
         if (media) {
@@ -325,7 +394,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       applyQueue(currentQueue, nextIndex);
       void loadSource(currentQueue[nextIndex], autoplay);
     },
-    [applyQueue, loadSource, setPlaying],
+    [applyQueue, loadSource, orderPosition, setPlaying],
   );
 
   const next = useCallback(() => {
@@ -336,15 +405,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const media = mediaRef.current;
     if (!media) return;
     // Like most players: restart the current item unless we are near its start.
-    if (media.currentTime > 3 || indexRef.current === 0) {
+    const position = orderPosition();
+    if (media.currentTime > 3 || position <= 0) {
       seek(0);
       return;
     }
-    const previousIndex = Math.max(0, indexRef.current - 1);
+    const previousIndex = orderRef.current[position - 1];
     retryRef.current = 0;
     applyQueue(queueRef.current, previousIndex);
     void loadSource(queueRef.current[previousIndex], playingRef.current);
-  }, [applyQueue, loadSource, seek]);
+  }, [applyQueue, loadSource, orderPosition, seek]);
+
+  const setShuffleMode = useCallback(
+    (next: boolean) => {
+      if (shuffleRef.current === next) return;
+      shuffleRef.current = next;
+      setShuffleState(next);
+      // Keep the current track and re-order everything after it.
+      orderRef.current = buildOrder(
+        queueRef.current.length,
+        indexRef.current,
+        next,
+      );
+    },
+    [buildOrder],
+  );
 
   const togglePlay = useCallback(() => {
     const media = mediaRef.current;
@@ -561,6 +646,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       current,
       queue,
       index,
+      shuffle,
+      hasNext:
+        queue.length > 0 &&
+        (shuffle
+          ? orderRef.current.indexOf(index) + 1 < orderRef.current.length
+          : index < queue.length - 1),
       isPlaying,
       position,
       duration,
@@ -572,6 +663,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       togglePlay,
       next,
       previous,
+      setShuffle: setShuffleMode,
       seek,
       setVolume,
       updateTrack,
@@ -591,7 +683,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       previous,
       queue,
       seek,
+      setShuffleMode,
       setVolume,
+      shuffle,
       togglePlay,
       updateTrack,
       videoElement,

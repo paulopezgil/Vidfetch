@@ -746,6 +746,7 @@ export const ca = {
   "player.pickSong": "Tria una cançó per començar a escoltar",
   "player.previous": "Cançó anterior",
   "player.next": "Cançó següent",
+  "player.shuffle": "Activa o desactiva l’ordre aleatori",
   "player.seek": "Posició de reproducció",
   "player.positionOf": "{position} de {duration}",
   "player.minimize": "Minimitza el reproductor",

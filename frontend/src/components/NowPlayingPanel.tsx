@@ -34,8 +34,6 @@ export default function NowPlayingPanel({
 }: NowPlayingPanelProps) {
   const {
     current,
-    queue,
-    index,
     isPlaying,
     position,
     duration,
@@ -43,6 +41,9 @@ export default function NowPlayingPanel({
     togglePlay,
     next,
     previous,
+    shuffle,
+    setShuffle,
+    hasNext: canAdvance,
     seek,
     updateTrack,
   } = usePlayer();
@@ -127,7 +128,7 @@ export default function NowPlayingPanel({
   const artist = current.artist?.trim() || t("player.unknownArtist");
   const album = current.album?.trim();
   const seekable = duration > 0;
-  const hasNext = index < queue.length - 1;
+  const hasNext = canAdvance;
   const timeText = t("player.positionOf", {
     position: formatClock(position),
     duration: formatClock(seekable ? duration : 0),
@@ -135,6 +136,14 @@ export default function NowPlayingPanel({
 
   const transportControls = (
     <>
+      <IconButton
+        label={t("player.shuffle")}
+        ariaPressed={shuffle}
+        variant={shuffle ? "tonal" : "standard"}
+        onClick={() => setShuffle(!shuffle)}
+      >
+        <Icon name="shuffle" className="text-[24px]" />
+      </IconButton>
       <IconButton label={t("player.previous")} onClick={previous}>
         <Icon
           name="skip_previous"
