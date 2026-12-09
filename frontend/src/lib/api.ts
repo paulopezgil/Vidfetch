@@ -888,10 +888,20 @@ export interface UserPlaylistQuery {
 }
 
 /** Resolve signed cover URLs for every track in a curated playlist. */
+/** Resolve the signed portrait of a playlist against the API origin. */
+function resolveUserPlaylist(playlist: UserPlaylist): UserPlaylist {
+  return playlist.cover_url
+    ? { ...playlist, cover_url: resolveApiUrl(playlist.cover_url) }
+    : playlist;
+}
+
 function resolveUserPlaylistDetail(
   detail: UserPlaylistDetail,
 ): UserPlaylistDetail {
-  return { ...detail, items: detail.items.map(resolveTrackCover) };
+  return {
+    ...resolveUserPlaylist(detail),
+    items: detail.items.map(resolveTrackCover),
+  };
 }
 
 /** `GET /api/user-playlists` — the caller's curated playlists. */
@@ -904,7 +914,7 @@ export function listUserPlaylists(
   const suffix = query.toString();
   return apiFetch<UserPlaylistList>(
     `/user-playlists${suffix ? `?${suffix}` : ""}`,
-  );
+  ).then((page) => ({ ...page, items: page.items.map(resolveUserPlaylist) }));
 }
 
 /**
@@ -921,7 +931,7 @@ export function listSharedUserPlaylists(
   const suffix = query.toString();
   return apiFetch<UserPlaylistList>(
     `/user-playlists/shared${suffix ? `?${suffix}` : ""}`,
-  );
+  ).then((page) => ({ ...page, items: page.items.map(resolveUserPlaylist) }));
 }
 
 /** `GET /api/user-playlists/{playlist_id}/shares` — recipients (owner only). */
@@ -1093,4 +1103,61 @@ export async function downloadPlaylistZip(
     `/playlists/${encodeURIComponent(playlistId)}/zip`,
   );
   saveBlobToDevice(blob, filename || fallbackName);
+}
+
+/**
+ * `POST /api/user-playlists/{playlist_id}/cover` — upload a playlist portrait.
+ *
+ * The API only accepts base64 JSON (no multipart), so the file is read into a
+ * data URL first; the size and type limits are the same as track covers and are
+ * checked here so an oversized file never leaves the browser.
+ */
+export async function uploadUserPlaylistCover(
+  playlistId: string,
+  file: File,
+): Promise<MutationResult<TrackCover>> {
+  if (file.size > MAX_COVER_BYTES) {
+    throw new ApiError(translate("api.coverTooLarge"), 0, "cover_too_large");
+  }
+  if (!(COVER_CONTENT_TYPES as readonly string[]).includes(file.type)) {
+    throw new ApiError(
+      translate("api.coverTypeUnsupported"),
+      0,
+      "cover_type_unsupported",
+    );
+  }
+
+  const dataUrl = await readFileAsDataUrl(file);
+  const comma = dataUrl.indexOf(",");
+  const match = /^data:([^;]+);base64$/.exec(dataUrl.slice(0, comma));
+  const contentType = match?.[1] ?? file.type;
+  const data = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+
+  const result = await apiMutation<TrackCover>(
+    `/user-playlists/${encodeURIComponent(playlistId)}/cover`,
+    {
+      method: "POST",
+      body: JSON.stringify({ content_type: contentType, data }),
+    },
+  );
+  if (result.queued) return result;
+  return {
+    queued: false,
+    data: {
+      ...result.data,
+      cover_url: result.data.cover_url
+        ? resolveApiUrl(result.data.cover_url)
+        : null,
+    },
+  };
+}
+
+/** `DELETE /api/user-playlists/{playlist_id}/cover` — remove the portrait. */
+export function deleteUserPlaylistCover(
+  playlistId: string,
+): Promise<MutationResult<void>> {
+  return apiMutation<void>(
+    `/user-playlists/${encodeURIComponent(playlistId)}/cover`,
+    { method: "DELETE" },
+  );
 }

@@ -6,7 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import type { UserPlaylist } from "../types/v2";
-import { createUserPlaylist, updateUserPlaylist } from "../lib/api";
+import { createUserPlaylist, updateUserPlaylist, uploadUserPlaylistCover, deleteUserPlaylistCover } from "../lib/api";
 import { useI18n } from "../i18n";
 import Button from "./Button";
 import Icon from "./Icon";
@@ -53,6 +53,10 @@ export default function PlaylistDialog({
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [removeCover, setRemoveCover] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
@@ -114,6 +118,25 @@ export default function PlaylistDialog({
     };
   }, [open]);
 
+  // Seed the portrait preview from the saved playlist each time the dialog
+  // opens; `playlist` is deliberately not a dependency so a parent re-render
+  // cannot wipe a freshly picked file.
+  useEffect(() => {
+    if (!open) return;
+    setCoverFile(null);
+    setRemoveCover(false);
+    setCoverPreview(playlist?.cover_url ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Object URLs are only valid while their file exists, so revoke on change.
+  useEffect(() => {
+    if (!coverFile) return;
+    const url = URL.createObjectURL(coverFile);
+    setCoverPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverFile]);
+
   if (!open) return null;
 
   const editing = playlist !== null;
@@ -123,6 +146,23 @@ export default function PlaylistDialog({
   function requestClose() {
     if (busy) return;
     onClose();
+  }
+
+  async function applyCover(target: UserPlaylist): Promise<UserPlaylist> {
+    if (coverFile) {
+      const result = await uploadUserPlaylistCover(target.id, coverFile);
+      if (result.queued) return target;
+      return {
+        ...target,
+        cover_path: result.data.cover_path,
+        cover_url: result.data.cover_url,
+      };
+    }
+    if (removeCover && target.cover_path) {
+      await deleteUserPlaylistCover(target.id);
+      return { ...target, cover_path: null, cover_url: null };
+    }
+    return target;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -151,7 +191,7 @@ export default function PlaylistDialog({
           name: trimmedName,
           ...(trimmedDescription ? { description: trimmedDescription } : {}),
         });
-        onSaved(created);
+        onSaved(await applyCover(created));
       } else {
         const saved = await updateUserPlaylist(playlist.id, {
           name: trimmedName,
@@ -169,7 +209,7 @@ export default function PlaylistDialog({
             { queued: true },
           );
         } else {
-          onSaved(saved.data);
+          onSaved(await applyCover(saved.data));
         }
       }
       onClose();
@@ -239,6 +279,66 @@ export default function PlaylistDialog({
               helperText={`${description.length}/${DESCRIPTION_MAX}`}
               onChange={(event) => setDescription(event.target.value)}
             />
+
+            <div>
+              <p className="mb-2 text-label-large text-on-surface-variant">
+                {t("playlistDialog.portrait")}
+              </p>
+              <div className="flex items-center gap-3">
+                <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-surface-container-highest">
+                  {coverPreview ? (
+                    <img
+                      src={coverPreview}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-on-surface-variant">
+                      <Icon name="image" className="text-[24px]" />
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="text"
+                    disabled={busy}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {coverPreview
+                      ? t("playlistDialog.changePortrait")
+                      : t("playlistDialog.choosePortrait")}
+                  </Button>
+                  {coverPreview ? (
+                    <Button
+                      type="button"
+                      variant="text"
+                      disabled={busy}
+                      onClick={() => {
+                        setCoverFile(null);
+                        setCoverPreview(null);
+                        setRemoveCover(true);
+                      }}
+                    >
+                      {t("playlistDialog.removePortrait")}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  event.target.value = "";
+                  if (!file) return;
+                  setRemoveCover(false);
+                  setCoverFile(file);
+                }}
+              />
+            </div>
 
             {error ? (
               <p

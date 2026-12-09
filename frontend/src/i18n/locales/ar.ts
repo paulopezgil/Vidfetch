@@ -376,6 +376,10 @@ export const ar = {
     "أعطِ القائمة اسمًا. يمكنك إضافة أغانٍ بعد ذلك.",
   "playlistDialog.name": "الاسم",
   "playlistDialog.description": "الوصف (اختياري)",
+  "playlistDialog.portrait": "الغلاف",
+  "playlistDialog.choosePortrait": "اختر صورة",
+  "playlistDialog.changePortrait": "تغيير الصورة",
+  "playlistDialog.removePortrait": "إزالة الصورة",
   "playlistDialog.nameRequired": "يلزم اسم للقائمة.",
   "playlistDialog.descriptionTooLong":
     "لا يمكن أن يتجاوز الوصف {max} حرفًا.",

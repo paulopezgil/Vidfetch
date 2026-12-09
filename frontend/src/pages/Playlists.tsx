@@ -252,6 +252,7 @@ function CuratedPlaylistCard({
         <div className="p-2 pb-0">
           <PlaylistCollage
             tracks={tracks}
+            coverUrl={playlist.cover_url}
             className="aspect-square w-full"
           />
         </div>
@@ -297,6 +298,7 @@ function SharedPlaylistCard({
         <div className="p-2 pb-0">
           <PlaylistCollage
             tracks={tracks}
+            coverUrl={playlist.cover_url}
             className="aspect-square w-full"
           />
         </div>

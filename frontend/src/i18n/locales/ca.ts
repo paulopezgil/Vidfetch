@@ -398,6 +398,10 @@ export const ca = {
     "Posa un nom a la llista. Després hi pots afegir cançons.",
   "playlistDialog.name": "Nom",
   "playlistDialog.description": "Descripció (opcional)",
+  "playlistDialog.portrait": "Portada",
+  "playlistDialog.choosePortrait": "Tria una imatge",
+  "playlistDialog.changePortrait": "Canvia la imatge",
+  "playlistDialog.removePortrait": "Treu la imatge",
   "playlistDialog.nameRequired": "Cal un nom per a la llista.",
   "playlistDialog.descriptionTooLong":
     "La descripció no pot superar els {max} caràcters.",

@@ -383,6 +383,10 @@ export const eu = {
     "Eman izen bat zerrendari. Ondoren abestiak gehi ditzakezu.",
   "playlistDialog.name": "Izena",
   "playlistDialog.description": "Deskribapena (aukerakoa)",
+  "playlistDialog.portrait": "Azala",
+  "playlistDialog.choosePortrait": "Aukeratu irudi bat",
+  "playlistDialog.changePortrait": "Aldatu irudia",
+  "playlistDialog.removePortrait": "Kendu irudia",
   "playlistDialog.nameRequired": "Zerrendak izen bat behar du.",
   "playlistDialog.descriptionTooLong":
     "Deskribapenak ezin ditu {max} karaktere baino gehiago izan.",

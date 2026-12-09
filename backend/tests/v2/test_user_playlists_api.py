@@ -1,11 +1,12 @@
 """HTTP tests for the owner-scoped curated playlists API."""
 from __future__ import annotations
 
+import base64
 from uuid import uuid4
 
 import pytest
 
-from backend.app.services.signing import verify_media_token
+from backend.app.services.signing import sign_media_token, verify_media_token
 from backend.tests.v2.fakes import (
     NOW,
     FakeDatabase,
@@ -57,6 +58,7 @@ def test_list_user_playlists_returns_the_callers_page(tmp_path):
             "name": "Mix",
             "description": "chill",
             "cover_path": None,
+            "cover_url": None,
             "track_count": 2,
             "owner_email": "",
             "is_owner": True,
@@ -1049,3 +1051,70 @@ def test_unshare_playlist_reports_a_missing_share(tmp_path):
     delete_query, delete_args = db.calls[2][1], db.calls[2][2]
     assert 'delete from "public".user_playlist_shares' in delete_query
     assert delete_args == (playlist["id"], friend_id)
+
+
+def test_upload_playlist_cover_stores_the_file_and_signs_a_url(tmp_path):
+    settings = make_settings(tmp_path, MEDIA_TOKEN_SECRET=MEDIA_SECRET)
+    profile = _approved()
+    playlist = user_playlist_row(user_id=profile["id"], name="Mix")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, playlist)
+    payload = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"cover").decode()
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/user-playlists/{playlist['id']}/cover",
+            json={"content_type": "image/png", "data": payload},
+            headers=_headers(profile),
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    expected = f"user-playlists/{profile['id']}/{playlist['id']}.png"
+    assert body["cover_path"] == expected
+    assert body["cover_url"].startswith(
+        f"/api/user-playlists/{playlist['id']}/cover?token="
+    )
+    claims = verify_media_token(body["cover_url"].split("token=", 1)[1], MEDIA_SECRET)
+    assert claims.asset_id == f"playlist-cover:{playlist['id']}"
+    assert (tmp_path / "downloads" / expected).is_file()
+
+
+def test_upload_playlist_cover_rejects_a_non_image_payload(tmp_path):
+    settings = make_settings(tmp_path, MEDIA_TOKEN_SECRET=MEDIA_SECRET)
+    profile = _approved()
+    playlist = user_playlist_row(user_id=profile["id"], name="Mix")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, playlist)
+    payload = base64.b64encode(b"not an image at all").decode()
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/user-playlists/{playlist['id']}/cover",
+            json={"content_type": "image/png", "data": payload},
+            headers=_headers(profile),
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_cover"
+
+
+def test_stream_playlist_cover_rejects_a_token_for_another_playlist(tmp_path):
+    settings = make_settings(tmp_path, MEDIA_TOKEN_SECRET=MEDIA_SECRET)
+    profile = _approved()
+    playlist_id = uuid4()
+    token = sign_media_token(
+        MEDIA_SECRET,
+        f"playlist-cover:{uuid4()}",
+        str(profile["id"]),
+        900,
+    )
+    db = FakeDatabase()
+
+    with app_client(settings, db) as (app, client):
+        response = client.get(
+            f"/api/user-playlists/{playlist_id}/cover?token={token}"
+        )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_token"
