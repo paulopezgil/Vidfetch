@@ -45,7 +45,7 @@ Generate/regenerate from the project root, after branching and whenever source f
 The wiki rots unless someone owns it:
 
 1. **Research phase.** Explore subagents read the wiki first, verify claims against the code, and report **drift** in their answer (claims missing, or wiki-says-X / code-says-Y, each with `path:line` for both sides). The `explore-drift` post_agent hook captures each answer's drift section into `.vibe/knowledge/wiki/.drift/` — capture is deterministic.
-2. The `wiki-drift-enforce` post_agent hook blocks the main agent's final answer while drift files are pending, until it spawns **one Librarian subagent** with them (the `librarian-drift-cleanup` hook clears them after the run).
+2. The `librarian-drift-enforce` post_agent hook blocks the main agent's final answer while drift files are pending, until it spawns **one Librarian subagent** with them (the `librarian-drift-cleanup` hook clears them after the run).
 3. The Librarian updates only the affected pages, refreshes `Verified at` stamps, and updates `index.md` if pages were added/removed. The main agent bundles the wiki diff with the plan at the human approval gate.
 4. **Per PR.** The Builder lists the source files it changed (with `path:line`) in its report and PR body and regenerates `repo-map.md` when it added/removed/renamed source files; the Librarian documents them in the same PR.
 5. **Lint** (each gate, or on a schedule — run by the Librarian): stale stamps (`git log -1 --format=%h -- <path>` vs the page's stamp), contradictions between pages, orphans (not linked from `index.md`), broken citations (cited `path:line` no longer exists). Fix order: broken citations and contradictions first, then stale stamps, then orphans.

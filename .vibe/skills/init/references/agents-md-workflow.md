@@ -8,7 +8,7 @@ The default agent (plain `vibe`, no `--agent`) is the single user-facing agent a
 **One issue = one branch = one plan.**
 - Plans: `docs/plans/<issue>-<slug>.md`. The Builder commits the plan first on its branch.
 - Decisions: `docs/adr/`.
-- Project knowledge: `.vibe/knowledge/wiki/`. Before exploring the code, read `.vibe/knowledge/wiki/repo-map.md` and `.vibe/knowledge/wiki/index.md`. The Wiki subagent keeps the pages current. Explore drift is captured automatically: the `explore-drift` hook writes each Explore answer's drift section to `.vibe/knowledge/wiki/.drift/`, and the `wiki-drift-enforce` hook blocks the main agent's final answer until it spawns the **Wiki** subagent with the pending drift files. `.vibe/knowledge/` is the one part of `.vibe/` every agent may write.
+- Project knowledge: `.vibe/knowledge/wiki/`. Before exploring the code, read `.vibe/knowledge/wiki/repo-map.md` and `.vibe/knowledge/wiki/index.md`. The Librarian subagent keeps the pages current. Explore drift is captured automatically: the `explore-drift` hook writes each Explore answer's drift section to `.vibe/knowledge/wiki/.drift/`, and the `librarian-drift-enforce` hook blocks the main agent's final answer until it spawns the **Librarian** subagent with the pending drift files. `.vibe/knowledge/` is the one part of `.vibe/` every agent may write.
 
 **Branches and commits**
 - `feat/<issue>-<slug>` or `fix/<issue>-<slug>` from `dev`; `hotfix/<issue>-<slug>` from `main`. Slug: kebab-case, at most 5 words. Create the branch with `.vibe/skills/git/scripts/start-branch.sh`.

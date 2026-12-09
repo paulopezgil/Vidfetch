@@ -119,12 +119,12 @@ cd frontend && npm run build
 - Install frontend deps: `npm ci` in `frontend/`   <!-- .github/workflows/ci.yml:47 -->
 - Build: `cd frontend && npm run build` (= `tsc && vite build`)   <!-- frontend/package.json:8, README.md:545 -->
 - Dev server (Docker): `docker compose up --build` → frontend :5173, backend :8000   <!-- README.md:93, docker-compose.yml:116,155 -->
-- Dev server (no Docker): `uvicorn backend.app.main:app --reload --port 8000` and `cd frontend && npm run dev`   <!-- README.md:519,529, frontend/vite.config.ts:53 -->
-- Render migrations: `python3 scripts/render_migrations.py` (`--check` to verify committed output)   <!-- scripts/render_migrations.py:41, .github/workflows/ci.yml:81 -->
-- All local checks: `./scripts/check_v2.sh` (backend tests + frontend build + migration render/parse)   <!-- scripts/check_v2.sh:14-40 -->
+- Dev server (no Docker): `uvicorn backend.app.main:app --reload --port 8000` and `cd frontend && npm run dev`   <!-- README.md:519,530, frontend/vite.config.ts:53 -->
+- Render migrations: `python3 scripts/render_migrations.py` (`--check` to verify committed output)   <!-- scripts/render_migrations.py:134-201, --check at :168, .github/workflows/ci.yml:81 -->
+- All local checks: `./scripts/check_v2.sh` (backend tests + frontend build + migration render/parse)   <!-- scripts/check_v2.sh:9-42 -->
 - Lint: `ruff check backend`   <!-- pyproject.toml (root), backend/app/api/routes/ruff.toml (stricter endpoint limits) -->
 - Lint status: config added 2026-12-09 but never run — `ruff` is not in `backend/requirements*.txt` and is not installed, so the existing code has not been checked against it yet.
-- Type check: only `tsc`, as the first half of `npm run build`; there is no separate frontend typecheck script   <!-- frontend/package.json:8, frontend/tsconfig.json:13 -->
+- Type check: only `tsc`, as the first half of `npm run build`; there is no separate frontend typecheck script   <!-- frontend/package.json:8, frontend/tsconfig.json:11-16 -->
 - Verified 2026-12-09: `./scripts/check_v2.sh` → 915 passed, 68 skipped, frontend build OK, migrations render and parse.
 
 ### Layout
@@ -152,7 +152,8 @@ cd frontend && npm run build
 - `data/` (`yt-dlp.db`, v1 leftovers) and `downloads/` (media files) at the repo root are gitignored runtime state, not source.
 - `python3 -m pytest` runs on bare pytest defaults: the only pytest configuration is the `integration` marker registered at backend/tests/conftest.py:7-11.
 - A Vibe-spawned shell inherits an `LD_LIBRARY_PATH` from the VS Code extension that breaks the system `ffmpeg`; 3 `backend/tests/test_ytdlp_service.py` tests then fail with `CalledProcessError`, and `./scripts/check_v2.sh` stops there because of `set -e`. The code is fine: rerun with `env -u LD_LIBRARY_PATH`.
-- Documentation drift: `docs/V2_SETUP.md` is still titled "v2.4" while `APP_VERSION` is 2.7.0 (backend/version.py:9).
+- Version differs by branch: `backend/version.py:9` reads `2.6.3` on `dev`; the release commit on `main` bumps it (`v2.7.0` is the current release). Do not copy a version number from `main` when working on `dev`.
+- Documentation drift: `docs/V2_SETUP.md:1` is still titled "v2.4".
 
 <!-- vibe-template:start -->
 <!-- Managed by .vibe/skills/init: edit .vibe/skills/init/references/agents-md-workflow.md and rerun init.sh. Changes made here are overwritten. -->
@@ -165,7 +166,7 @@ The default agent (plain `vibe`, no `--agent`) is the single user-facing agent a
 **One issue = one branch = one plan.**
 - Plans: `docs/plans/<issue>-<slug>.md`. The Builder commits the plan first on its branch.
 - Decisions: `docs/adr/`.
-- Project knowledge: `.vibe/knowledge/wiki/`. Before exploring the code, read `.vibe/knowledge/wiki/repo-map.md` and `.vibe/knowledge/wiki/index.md`. The Wiki subagent keeps the pages current. Explore drift is captured automatically: the `explore-drift` hook writes each Explore answer's drift section to `.vibe/knowledge/wiki/.drift/`, and the `wiki-drift-enforce` hook blocks the main agent's final answer until it spawns the **Wiki** subagent with the pending drift files. `.vibe/knowledge/` is the one part of `.vibe/` every agent may write.
+- Project knowledge: `.vibe/knowledge/wiki/`. Before exploring the code, read `.vibe/knowledge/wiki/repo-map.md` and `.vibe/knowledge/wiki/index.md`. The Librarian subagent keeps the pages current. Explore drift is captured automatically: the `explore-drift` hook writes each Explore answer's drift section to `.vibe/knowledge/wiki/.drift/`, and the `librarian-drift-enforce` hook blocks the main agent's final answer until it spawns the **Librarian** subagent with the pending drift files. `.vibe/knowledge/` is the one part of `.vibe/` every agent may write.
 
 **Branches and commits**
 - `feat/<issue>-<slug>` or `fix/<issue>-<slug>` from `dev`; `hotfix/<issue>-<slug>` from `main`. Slug: kebab-case, at most 5 words. Create the branch with `.vibe/skills/git/scripts/start-branch.sh`.
