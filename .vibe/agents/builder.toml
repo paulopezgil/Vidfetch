@@ -1,0 +1,35 @@
+# Builder agent
+# Docs: https://docs.mistral.ai/vibe/code/cli/agents
+#
+# Start:  vibe --agent builder "Implement issue #123"   (or /agent builder)
+# Works in the session's checkout: it creates the issue branch itself with
+# .vibe/skills/git/scripts/start-branch.sh. For an isolated checkout, start Vibe
+# with its own --worktree flag.
+
+agent_type = "agent"
+display_name = "Builder"
+description = "Implements an approved plan test-first on an issue branch and opens a PR; never merges"
+system_prompt_id = "builder"
+
+# dev-loop: test-first, debugging, verification (how the builder works).
+# git: branches, commits, PRs. backend/database/frontend: practices and checks
+# (check-openapi.sh, lint-migrations.sh).
+# pr-summary: the 6-bullet PR body. knowledge: regenerate
+# .vibe/knowledge/wiki/repo-map.md when you add, remove or rename source
+# files; the Librarian subagent updates the prose pages.
+enabled_skills = ["dev-loop", "git", "backend", "database", "frontend", "pr-summary", "knowledge"]
+
+# All tools stay enabled. Restrictions are enforced outside this file:
+#   - config.toml outside_workdir = "deny": file and shell tools cannot reach
+#     outside the working directory.
+#   - pre_tool hook (hooks.toml): local work is fully allowed (any local git,
+#     including on main or dev, and any local command, no approval prompt).
+#     Denied outright: writes outside the repository, and to .vibe/hooks/,
+#     .vibe/hooks.toml, .vibe/config.toml or .github/
+#     (also via the shell). Remote operations (git push incl. --force/push to
+#     main/dev, gh pr merge, gh api merge/protection) are not prohibited but
+#     return an "ask" decision: a human approves each one. gh pr create is fine.
+#     Subagents the builder starts get the same rules.
+#     This is an early warning, not a security boundary.
+#   - GitHub branch protection on main and dev, plus a token without merge
+#     rights: the real control.

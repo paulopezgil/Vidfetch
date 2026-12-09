@@ -1,0 +1,26 @@
+# Librarian subagent
+# Docs: https://docs.mistral.ai/vibe/code/cli/agents
+#
+# Started by the default agent through agents_spawn, with a consolidated list
+# of Explore drift findings (and, per PR, the PR diff). Maintains the project
+# wiki in .vibe/knowledge/wiki/; never touches code, plans, ADRs, or
+# repo-map.md by hand.
+
+agent_type = "subagent"
+display_name = "Librarian"
+description = "Keeps the project wiki in .vibe/knowledge/wiki/ current: applies drift findings and PR diffs to topic pages with path:line citations and verified-at stamps, updates index.md, runs lint; read-only shell, writes only .vibe/knowledge/"
+system_prompt_id = "librarian"
+
+# Only the knowledge skill loads: references/wiki.md (layout, repo-map,
+# maintenance) and references/decisions.md.
+enabled_skills = ["knowledge"]
+
+# write_file and edit stay enabled: the librarian writes .vibe/knowledge/
+# only, and the pre_tool hook (hooks.toml) denies writes anywhere else
+# (including the rest of .vibe/).
+# process_start is disabled so every shell command goes through bash, which the
+# hook checks against the read-only allowlist.
+disabled_tools = ["process_start"]
+
+[tools.bash]
+permission = "ask"

@@ -1,0 +1,5 @@
+# Endpoints parse input, call one service and return: keep them thin.
+extend = "../../../../pyproject.toml"
+lint.pylint.max-statements = 3
+lint.pylint.max-branches = 1
+lint.mccabe.max-complexity = 2

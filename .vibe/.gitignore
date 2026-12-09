@@ -1,0 +1,17 @@
+# This file applies inside the project's .vibe/ folder once it is installed,
+# so it only ignores files that never belong in a config folder.
+
+# Secrets
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

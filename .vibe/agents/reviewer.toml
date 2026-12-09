@@ -1,0 +1,20 @@
+# Reviewer subagent
+# Docs: https://docs.mistral.ai/vibe/code/cli/agents
+#
+# Started by the default agent through agents_spawn, one per PR, with fresh
+# context. Returns findings with path:line references; never fixes anything.
+
+agent_type = "subagent"
+display_name = "Reviewer"
+description = "Read-only adversarial PR review: finds problems and cites path:line; never fixes, never merges"
+system_prompt_id = "reviewer"
+
+# An empty enabled_skills means "no filter" (every skill loads), so skills are
+# turned off with a disabled_skills wildcard instead.
+disabled_skills = ["*"]
+
+# Allow-list: only these tools exist for this agent.
+# Vibe 3.2 has no grep tool: searching goes through bash (rg, grep, find).
+# The pre_tool hook (hooks.toml) limits the reviewer's bash to one read-only
+# command from an allowlist and denies every write.
+enabled_tools = ["read_file", "bash"]
