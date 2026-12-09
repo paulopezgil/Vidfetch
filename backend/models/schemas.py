@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Literal, Optional
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, field_validator
 
 OperationType = Literal["video", "playlist", "playlist_item"]
 FormatName = Literal["best", "720p", "mp3"]

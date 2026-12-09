@@ -14,6 +14,9 @@ cd "$ROOT"
 echo "==> Backend tests"
 python3 -m pytest backend/tests -q
 
+echo "==> Lint"
+ruff check backend
+
 echo "==> Frontend build"
 (
   cd frontend

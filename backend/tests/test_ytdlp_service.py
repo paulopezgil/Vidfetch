@@ -274,7 +274,8 @@ def test_friendly_error_maps_ffmpeg_missing():
 
 def test_friendly_error_maps_network_failures():
     for raw in (
-        "ERROR: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>",
+        "ERROR: Unable to download webpage: <urlopen error [Errno -3] "
+        "Temporary failure in name resolution>",
         "ERROR: [Errno 111] Connection refused",
         "ERROR: The read operation timed out",
     ):

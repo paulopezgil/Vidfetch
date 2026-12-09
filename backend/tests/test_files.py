@@ -1,6 +1,4 @@
 """Tests for safe file resolution and deletion."""
-from pathlib import Path
-
 from backend import database
 from backend.config import settings
 from backend.services import library
