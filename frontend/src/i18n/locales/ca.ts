@@ -53,7 +53,7 @@ export const ca = {
 
   // ── nav.* — destinations, route titles and navigation chrome ──────────────
   "nav.main": "Navegació principal",
-  "nav.home": "Inici",
+  "nav.home": "Descarregar",
   "nav.library": "Biblioteca",
   "nav.playlists": "Llistes",
   "nav.settings": "Configuració",

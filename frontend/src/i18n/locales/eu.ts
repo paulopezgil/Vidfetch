@@ -36,7 +36,7 @@ export const eu = {
 
   // ── nav.* ─────────────────────────────────────────────────────────────────
   "nav.main": "Nabigazio nagusia",
-  "nav.home": "Hasiera",
+  "nav.home": "Deskargatu",
   "nav.library": "Liburutegia",
   "nav.playlists": "Zerrendak",
   "nav.settings": "Ezarpenak",
