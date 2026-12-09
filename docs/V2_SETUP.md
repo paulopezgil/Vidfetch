@@ -1,4 +1,4 @@
-# Vidfetch v2.4 — Setup and Deployment Guide
+# Vidfetch — Setup and Deployment Guide
 
 This guide covers the two supported deployment modes:
 
