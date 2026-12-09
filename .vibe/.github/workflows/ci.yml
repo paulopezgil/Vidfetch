@@ -1,0 +1,19 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+jobs:
+  hooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax-check hook scripts
+        run: |
+          for f in hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh; do
+            bash -n "$f"
+          done
+      - name: Run guard regression tests
+        run: bash hooks/tests/guard_test.sh

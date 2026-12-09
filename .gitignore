@@ -12,7 +12,6 @@ venv/
 # remains tracked)
 /downloads/
 /data/
-/.worktrees/
 
 # Local environment files
 .env
@@ -32,3 +31,13 @@ frontend-dist/
 .idea/
 .vscode/
 *.log
+
+# Agent tooling: .vibe/ is tracked in git (agents, prompts, skills, hooks,
+# config, knowledge) so every worktree and checkout runs the same workflow.
+# Only runtime state stays out.
+.vibe/logs/
+.vibe/sessions/
+.vibe/knowledge/wiki/.drift/
+
+# Builder worktrees (one per issue; removed after the PR merges)
+.worktrees/

@@ -1,0 +1,21 @@
+# Explore subagent
+# Docs: https://docs.mistral.ai/vibe/code/cli/agents
+#
+# Replaces Vibe's built-in "explore" subagent of the same name. Started by the
+# planner (and builder) through agents_spawn; returns text only.
+
+agent_type = "subagent"
+display_name = "Explore"
+description = "Read-only search: reads docs/ and code, checks claims against the code, and answers with path:line references"
+system_prompt_id = "explore"
+
+# Only the knowledge skill loads: Explore orients through
+# .vibe/knowledge/wiki/ (repo-map, index, topic pages) and skims
+# .vibe/knowledge/decisions/ before searching the code.
+enabled_skills = ["knowledge"]
+
+# Allow-list: only these tools exist for this agent.
+# Vibe 3.2 has no grep tool: searching goes through bash (rg, grep, find).
+# The pre_tool hook (hooks.toml) limits Explore's bash to one read-only command
+# from an allowlist and denies every write.
+enabled_tools = ["read_file", "bash"]

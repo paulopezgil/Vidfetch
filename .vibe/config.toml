@@ -1,0 +1,27 @@
+# Project-level Vibe configuration (this repo is the project's .vibe/ folder)
+# Docs: https://docs.mistral.ai/vibe/code/cli/configuration-reference
+#
+# Hooks are registered in hooks.toml, not here.
+# Agents live in agents/, system prompts in prompts/, skills in skills/.
+# Vibe discovers .vibe/agents, .vibe/prompts and .vibe/skills by itself (trusted
+# folders only), so no agent_paths or skill_paths are needed.
+#
+# Model: all agents use the default model. Set active_model here to change it.
+
+# File and shell tools refuse to reach outside the working directory instead of
+# asking.
+outside_workdir = "deny"
+
+# Autonomous harness: Vibe does not prompt per tool call (--auto-approve/--yolo
+# stay available but nothing asks). The pre_tool guard hook is the only local
+# gate; remote operations still surface via the hook's "ask" decision.
+enable_auto_approve = true
+
+# MCP servers: none configured. If you add one that can write (create issues,
+# PRs, pages...), also add "<server>_*" to disabled_tools in agents/planner.toml
+# and to the match regex in hooks.toml.
+# [[mcp_servers]]
+# name = "example"
+# transport = "stdio"
+# command = "..."
+# args = []
