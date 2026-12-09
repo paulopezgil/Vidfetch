@@ -36,7 +36,7 @@ export const ar = {
 
   // ── nav.* ─────────────────────────────────────────────────────────────────
   "nav.main": "التنقل الرئيسي",
-  "nav.home": "الرئيسية",
+  "nav.home": "تحميل",
   "nav.library": "المكتبة",
   "nav.playlists": "قوائم التشغيل",
   "nav.settings": "الإعدادات",
@@ -709,6 +709,7 @@ export const ar = {
   "player.pickSong": "اختر أغنية لبدء الاستماع",
   "player.previous": "الأغنية السابقة",
   "player.next": "الأغنية التالية",
+  "player.shuffle": "تفعيل الترتيب العشوائي أو إيقافه",
   "player.seek": "موضع التشغيل",
   "player.positionOf": "{position} من {duration}",
   "player.minimize": "تصغير المشغل",

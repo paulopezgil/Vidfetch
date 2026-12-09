@@ -53,7 +53,7 @@ export const ca = {
 
   // ── nav.* — destinations, route titles and navigation chrome ──────────────
   "nav.main": "Navegació principal",
-  "nav.home": "Inici",
+  "nav.home": "Descarregar",
   "nav.library": "Biblioteca",
   "nav.playlists": "Llistes",
   "nav.settings": "Configuració",
@@ -746,6 +746,7 @@ export const ca = {
   "player.pickSong": "Tria una cançó per començar a escoltar",
   "player.previous": "Cançó anterior",
   "player.next": "Cançó següent",
+  "player.shuffle": "Activa o desactiva l’ordre aleatori",
   "player.seek": "Posició de reproducció",
   "player.positionOf": "{position} de {duration}",
   "player.minimize": "Minimitza el reproductor",

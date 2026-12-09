@@ -19,8 +19,6 @@ import { useI18n } from "../i18n";
 export default function PlayerBar() {
   const {
     current,
-    queue,
-    index,
     isPlaying,
     position,
     duration,
@@ -30,6 +28,9 @@ export default function PlayerBar() {
     togglePlay,
     next,
     previous,
+    shuffle,
+    setShuffle,
+    hasNext: canAdvance,
     seek,
     setVolume,
     close,
@@ -42,7 +43,7 @@ export default function PlayerBar() {
 
   const hasTrack = current !== null;
   const isVideo = mediaKind === "video";
-  const hasNext = hasTrack && index < queue.length - 1;
+  const hasNext = hasTrack && canAdvance;
   const seekable = hasTrack && duration > 0;
   const trackId = current?.id ?? null;
 
@@ -78,6 +79,15 @@ export default function PlayerBar() {
 
   const controls = (
     <>
+      <IconButton
+        label={t("player.shuffle")}
+        ariaPressed={shuffle}
+        variant={shuffle ? "tonal" : "standard"}
+        onClick={() => setShuffle(!shuffle)}
+        disabled={!hasTrack}
+      >
+        <Icon name="shuffle" className="text-[22px]" />
+      </IconButton>
       <IconButton
         label={t("player.previous")}
         onClick={previous}

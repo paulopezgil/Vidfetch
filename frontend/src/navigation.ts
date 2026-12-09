@@ -10,7 +10,7 @@ export interface Destination {
 
 /** Top-level destinations. Order is stable across every navigation form. */
 export const destinations: Destination[] = [
-  { to: "/", labelKey: "nav.home", icon: "home", end: true },
+  { to: "/", labelKey: "nav.home", icon: "download", end: true },
   { to: "/library", labelKey: "nav.library", icon: "video_library" },
   { to: "/playlists", labelKey: "nav.playlists", icon: "queue_music" },
   { to: "/settings", labelKey: "nav.settings", icon: "settings" },

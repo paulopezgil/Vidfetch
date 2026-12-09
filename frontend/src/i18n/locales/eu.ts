@@ -36,7 +36,7 @@ export const eu = {
 
   // ── nav.* ─────────────────────────────────────────────────────────────────
   "nav.main": "Nabigazio nagusia",
-  "nav.home": "Hasiera",
+  "nav.home": "Deskargatu",
   "nav.library": "Liburutegia",
   "nav.playlists": "Zerrendak",
   "nav.settings": "Ezarpenak",
@@ -727,6 +727,7 @@ export const eu = {
   "player.pickSong": "Aukeratu abesti bat entzuten hasteko",
   "player.previous": "Aurreko abestia",
   "player.next": "Hurrengo abestia",
+  "player.shuffle": "Ausazko ordena aktibatu edo desaktibatu",
   "player.seek": "Erreprodukzioaren posizioa",
   "player.positionOf": "{position} / {duration}",
   "player.minimize": "Minimizatu erreproduzigailua",
