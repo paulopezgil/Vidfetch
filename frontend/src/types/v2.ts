@@ -251,6 +251,8 @@ export interface UserPlaylist {
   description: string;
   /** Relative cover path, when a custom cover exists. */
   cover_path: string | null;
+  /** Signed URL for `cover_path`, when the API could sign one. */
+  cover_url?: string | null;
   track_count: number;
   /** Owner's email; set on shared listings and the owner's own entry. */
   owner_email?: string;

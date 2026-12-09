@@ -7,6 +7,8 @@ import Icon from "./Icon";
 interface PlaylistCollageProps {
   /** Tracks in playlist order; the first four supply the collage images. */
   tracks: Track[];
+  /** Signed portrait for the playlist, which wins over the track collage. */
+  coverUrl?: string | null;
   className?: string;
 }
 
@@ -23,20 +25,26 @@ const MAX_TILES = 4;
  */
 export default function PlaylistCollage({
   tracks,
+  coverUrl = null,
   className = "",
 }: PlaylistCollageProps) {
   const [sources, setSources] = useState<string[]>([]);
   const picked = tracks.slice(0, MAX_TILES);
   // Refetch only when the selected tracks (or their covers) change.
-  const signature = picked
+  const signature = `${coverUrl ?? ""}|${picked
     .map(
       (track) =>
         `${track.id}:${track.cover_url ?? ""}:${track.thumbnail_url ?? ""}`,
     )
-    .join("|");
+    .join("|")}`;
 
   useEffect(() => {
     let cancelled = false;
+    if (coverUrl) {
+      // A custom portrait replaces the collage, so no track art is needed.
+      setSources([]);
+      return;
+    }
     if (picked.length === 0) {
       setSources([]);
       return;
@@ -68,6 +76,17 @@ export default function PlaylistCollage({
   }, [signature]);
 
   const columns = sources.length > 1 ? "grid-cols-2" : "grid-cols-1";
+
+  if (coverUrl) {
+    return (
+      <div
+        aria-hidden="true"
+        className={`overflow-hidden rounded-lg bg-surface-container-high ${className}`}
+      >
+        <CollageTile src={coverUrl} />
+      </div>
+    );
+  }
 
   return (
     <div

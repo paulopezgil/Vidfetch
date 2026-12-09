@@ -10,10 +10,13 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi.responses import FileResponse
 
 from ...core.config import Settings
 from ...core.db import DB_UNAVAILABLE, Database
 from ...models.schemas import (
+    CoverOut,
+    CoverUpload,
     ProfileOut,
     TrackOut,
     UserPlaylistAddTrack,
@@ -27,9 +30,10 @@ from ...models.schemas import (
     UserPlaylistShareOut,
     UserPlaylistUpdate,
 )
-from ...services import user_playlists
-from ...services.signing import sign_media_token
-from ..deps import get_db, get_settings, require_approved
+from ...services import tracks, user_playlists
+from ...services.signing import MediaTokenError, sign_media_token, verify_media_token
+from ...services.storage import Storage
+from ..deps import get_db, get_settings, get_storage, require_approved
 from ..errors import ApiError
 
 router = APIRouter(prefix="/api/user-playlists", tags=["user-playlists"])
@@ -75,6 +79,10 @@ def _share_not_found() -> ApiError:
     return ApiError(404, "share_not_found", "Share not found.")
 
 
+def _cover_missing() -> ApiError:
+    return ApiError(404, "cover_not_found", "Cover image not found.")
+
+
 def _public_url(settings: Settings, path: str) -> str:
     """Prefix an API path with ``PUBLIC_API_URL`` when one is configured."""
     return f"{settings.public_api_url}{path}" if settings.public_api_url else path
@@ -108,6 +116,35 @@ def _thumbnail_url(settings: Settings, user_id: UUID, track: dict) -> str | None
         settings.media_token_ttl_seconds,
     )
     return _public_url(settings, f"/api/thumbnails/{asset_id}?token={token}")
+
+
+def _playlist_cover_url(settings: Settings, playlist: dict) -> str | None:
+    """Build a signed portrait URL for a playlist that has a stored cover.
+
+    The token names the playlist owner, because the endpoint resolves the stored
+    file by the token's user: a shared viewer reads the owner's portrait.
+    """
+    relative = str(playlist.get("cover_path") or "").strip()
+    playlist_id = playlist.get("id")
+    owner_id = playlist.get("user_id")
+    if not relative or playlist_id is None or owner_id is None:
+        return None
+    token = sign_media_token(
+        settings.media_token_secret,
+        f"playlist-cover:{playlist_id}",
+        str(owner_id),
+        settings.media_token_ttl_seconds,
+    )
+    return _public_url(
+        settings, f"/api/user-playlists/{playlist_id}/cover?token={token}"
+    )
+
+
+def _playlist_out(settings: Settings, row: dict) -> UserPlaylistOut:
+    """Validate a playlist row and attach its signed portrait URL."""
+    data = dict(row)
+    data["cover_url"] = _playlist_cover_url(settings, data)
+    return UserPlaylistOut.model_validate(data)
 
 
 def _track_out(
@@ -144,6 +181,7 @@ def _detail_out(
         {
             **playlist,
             "track_count": len(items),
+            "cover_url": _playlist_cover_url(settings, playlist),
             "items": [
                 _track_out(
                     settings,
@@ -162,6 +200,7 @@ async def list_user_playlists(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     profile: ProfileOut = Depends(require_approved),
+    settings: Settings = Depends(get_settings),
     db: Database | None = Depends(get_db),
 ) -> UserPlaylistList:
     """List the caller's live curated playlists, newest updated first."""
@@ -174,7 +213,7 @@ async def list_user_playlists(
     except DB_UNAVAILABLE as exc:
         raise _unavailable() from exc
     return UserPlaylistList(
-        items=[UserPlaylistOut.model_validate(row) for row in rows],
+        items=[_playlist_out(settings, row) for row in rows],
         total=total,
         limit=limit,
         offset=offset,
@@ -189,6 +228,7 @@ async def list_user_playlists(
 async def create_user_playlist(
     payload: UserPlaylistCreate,
     profile: ProfileOut = Depends(require_approved),
+    settings: Settings = Depends(get_settings),
     db: Database | None = Depends(get_db),
 ) -> UserPlaylistOut:
     """Create an empty curated playlist for the caller."""
@@ -205,7 +245,7 @@ async def create_user_playlist(
         raise _invalid_request() from exc
     except DB_UNAVAILABLE as exc:
         raise _unavailable() from exc
-    return UserPlaylistOut.model_validate(row)
+    return _playlist_out(settings, row)
 
 
 @router.get("/shared", response_model=UserPlaylistList)
@@ -213,6 +253,7 @@ async def list_shared_user_playlists(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     profile: ProfileOut = Depends(require_approved),
+    settings: Settings = Depends(get_settings),
     db: Database | None = Depends(get_db),
 ) -> UserPlaylistList:
     """List live playlists other accounts shared with the caller (read-only).
@@ -229,7 +270,7 @@ async def list_shared_user_playlists(
     except DB_UNAVAILABLE as exc:
         raise _unavailable() from exc
     return UserPlaylistList(
-        items=[UserPlaylistOut.model_validate(row) for row in rows],
+        items=[_playlist_out(settings, row) for row in rows],
         total=total,
         limit=limit,
         offset=offset,
@@ -269,6 +310,7 @@ async def update_user_playlist(
     playlist_id: UUID,
     payload: UserPlaylistUpdate,
     profile: ProfileOut = Depends(require_approved),
+    settings: Settings = Depends(get_settings),
     db: Database | None = Depends(get_db),
 ) -> UserPlaylistOut:
     """Update only the provided fields on the caller's playlist."""
@@ -285,7 +327,7 @@ async def update_user_playlist(
         raise _unavailable() from exc
     if row is None:
         raise _playlist_not_found()
-    return UserPlaylistOut.model_validate(row)
+    return _playlist_out(settings, row)
 
 
 @router.delete(
@@ -487,3 +529,103 @@ async def unshare_playlist(
     if not removed:
         raise _share_not_found()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{playlist_id}/cover", response_model=CoverOut)
+async def upload_playlist_cover(
+    playlist_id: UUID,
+    payload: CoverUpload,
+    profile: ProfileOut = Depends(require_approved),
+    settings: Settings = Depends(get_settings),
+    db: Database | None = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+) -> CoverOut:
+    """Store a validated portrait image for the caller's playlist."""
+    if db is None:
+        raise _unavailable()
+    try:
+        relative = await user_playlists.set_cover(
+            db,
+            storage,
+            playlist_id,
+            profile.id,
+            content_type=payload.content_type,
+            data=payload.data,
+        )
+    except tracks.CoverValidationError as exc:
+        raise ApiError(400, "invalid_cover", str(exc)) from exc
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if relative is None:
+        raise _playlist_not_found()
+    return CoverOut(
+        cover_path=relative,
+        cover_url=_playlist_cover_url(
+            settings,
+            {
+                "id": playlist_id,
+                "user_id": profile.id,
+                "cover_path": relative,
+            },
+        )
+        or "",
+    )
+
+
+@router.delete(
+    "/{playlist_id}/cover",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_playlist_cover(
+    playlist_id: UUID,
+    profile: ProfileOut = Depends(require_approved),
+    db: Database | None = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+) -> Response:
+    """Remove the caller's playlist portrait and its stored file."""
+    if db is None:
+        raise _unavailable()
+    try:
+        deleted = await user_playlists.delete_cover(
+            db, storage, playlist_id, profile.id
+        )
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if not deleted:
+        raise _playlist_not_found()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{playlist_id}/cover")
+async def stream_playlist_cover(
+    playlist_id: UUID,
+    token: str = Query(min_length=1),
+    settings: Settings = Depends(get_settings),
+    db: Database | None = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+) -> FileResponse:
+    """Serve a playlist portrait authorized by a signed token.
+
+    The browser loads this with an ``<img src>``, which cannot send the Bearer
+    header the rest of the API uses, so the token carries the authorization.
+    """
+    claims = verify_media_token(token, settings.media_token_secret)
+    if claims.asset_id != f"playlist-cover:{playlist_id}":
+        raise MediaTokenError("invalid_token", "Invalid media token.")
+    if db is None:
+        raise _unavailable()
+    try:
+        path = await user_playlists.resolve_cover_path(
+            db, storage, playlist_id, claims.user_id
+        )
+    except ValueError as exc:
+        raise MediaTokenError("invalid_token", "Invalid media token.") from exc
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if path is None:
+        raise _cover_missing()
+    return FileResponse(
+        path,
+        media_type=tracks.cover_media_type(path),
+        headers={"Cache-Control": "private, max-age=3600"},
+    )

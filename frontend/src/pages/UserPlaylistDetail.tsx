@@ -323,6 +323,7 @@ export default function UserPlaylistDetail() {
         <div className="flex flex-col gap-5 sm:flex-row">
           <PlaylistCollage
             tracks={items}
+            coverUrl={detail.cover_url}
             className="aspect-square w-full sm:w-48"
           />
           <div className="min-w-0 flex-1">
