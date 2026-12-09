@@ -101,9 +101,9 @@ The commands live in `## Project` below.
 - Dev server (Docker): `docker compose up --build` → frontend :5173, backend :8000   <!-- README.md:93, docker-compose.yml:116,155 -->
 - Dev server (no Docker): `uvicorn backend.app.main:app --reload --port 8000` and `cd frontend && npm run dev`   <!-- README.md:519,530, frontend/vite.config.ts:53 -->
 - Render migrations: `python3 scripts/render_migrations.py` (`--check` to verify committed output)   <!-- scripts/render_migrations.py:134-201, --check at :168, .github/workflows/ci.yml:81 -->
-- All local checks: `./scripts/check_v2.sh` (backend tests + frontend build + migration render/parse)   <!-- scripts/check_v2.sh:9-42 -->
-- Lint: `ruff check backend`   <!-- pyproject.toml (root), backend/app/api/routes/ruff.toml (stricter endpoint limits) -->
-- Lint status: config added 2026-12-09 but never run — `ruff` is not in `backend/requirements*.txt` and is not installed, so the existing code has not been checked against it yet.
+- All local checks: `./scripts/check_v2.sh` (backend tests + lint + frontend build + migration render/parse)   <!-- scripts/check_v2.sh:9-45 -->
+- Lint: `ruff check backend`   <!-- pyproject.toml (root) -->
+- Verified 2026-12-09: `ruff check backend` → `All checks passed!`
 - Type check: only `tsc`, as the first half of `npm run build`; there is no separate frontend typecheck script   <!-- frontend/package.json:8, frontend/tsconfig.json:11-16 -->
 - Verified 2026-12-09: `./scripts/check_v2.sh` → 915 passed, 68 skipped, frontend build OK, migrations render and parse.
 

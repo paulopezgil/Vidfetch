@@ -35,7 +35,7 @@ def test_deleting_a_profile_cascades_owned_rows_but_keeps_shared_media(
             asset = await make_ready_asset(
                 db, media_storage, canonical_id=canonical
             )
-            job = await create_ready_job(
+            await create_ready_job(
                 db, user_id=owner["id"], asset_id=asset["id"], title="Mine"
             )
             other_job = await create_ready_job(

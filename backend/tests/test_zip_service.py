@@ -1,6 +1,5 @@
 """Tests for ZIP packaging."""
 import zipfile
-from pathlib import Path
 
 import pytest
 

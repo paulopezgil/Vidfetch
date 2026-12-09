@@ -8,8 +8,6 @@ from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 from backend.app.services import assets as assets_service
 from backend.app.services import ytdlp as ytdlp_service
 from backend.app.services.storage import Storage
@@ -139,7 +137,9 @@ def _worker(tmp_path, jobs, assets, ytdlp):
 
 
 def _writing_download(body: bytes = b"0123456789", progress=None):
-    def download(url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None):
+    def download(
+        url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None
+    ):
         if progress:
             progress(progress_cb, cancel)
         path = Path(workdir) / "vid1.mp4"
@@ -385,7 +385,9 @@ def test_download_failure_marks_asset_and_job_failed_and_cleans_tmp(tmp_path):
     )
     workdirs: list[Path] = []
 
-    def failing_download(url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None):
+    def failing_download(
+        url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None
+    ):
         workdirs.append(Path(workdir))
         raise ytdlp_service.DownloadError("Network error while contacting the site.")
 
@@ -432,7 +434,9 @@ def test_active_download_is_cancelled_by_request_cancel(tmp_path):
     )
     started = threading.Event()
 
-    def slow_download(url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None):
+    def slow_download(
+        url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None
+    ):
         started.set()
         for _ in range(500):
             if cancel():
