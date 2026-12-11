@@ -14,8 +14,11 @@ import { useToast } from "./Toast";
  *
  * Offline availability is a local Cache Storage copy rather than a server flag,
  * so it cannot be shown as static metadata: the action reports the cached state
- * through `selected` and surfaces a failed copy through a toast, exactly like
- * the standalone `OfflineButton` it replaces in the compact rows.
+ * through its label and leading icon (`check_circle` once copied) and surfaces a
+ * failed copy through a toast, exactly like the standalone `OfflineButton` it
+ * replaces in the compact rows. It deliberately leaves `selected` unset: the
+ * trailing checkmark `Menu` draws for radio items is redundant next to the
+ * "available offline" label and only costs width.
  */
 export function useOfflineMenuAction(
   assetId: string | null | undefined,
@@ -58,7 +61,6 @@ export function useOfflineMenuAction(
     id: "offline",
     label: saved ? t("offline.available") : t("offline.saveAction", { action }),
     icon: saved ? "check_circle" : "cloud_download",
-    selected: saved,
     onSelect: () => void handleSave(),
   };
 }
