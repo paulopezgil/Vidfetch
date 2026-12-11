@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Track } from "../types/v2";
-import { formatBytes, formatDate } from "../lib";
 import { intlLocale, useI18n } from "../i18n";
 import { formatLabel } from "../lib/formats";
 import { listTracks, removeFromLibrary } from "../lib/api";
 import {
-  extensionOf,
+
   groupTracksByDay,
+  extensionOf,
   mediaTypeFor,
 } from "../lib/trackDisplay";
 import Thumbnail from "../components/Thumbnail";
 import EmptyState from "../components/EmptyState";
 import ErrorBanner from "../components/ErrorBanner";
-import IconButton from "../components/IconButton";
-import Icon from "../components/Icon";
 import Card from "../components/Card";
 import Spinner from "../components/Spinner";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -24,7 +22,7 @@ import AddToPlaylistDialog from "../components/AddToPlaylistDialog";
 import TrackEditDialog from "../components/TrackEditDialog";
 import Button from "../components/Button";
 import StatusChip from "../components/StatusChip";
-import OfflineButton from "../components/OfflineButton";
+import { useOfflineMenuAction } from "../components/useOfflineMenuAction";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
 import { startDeviceTransfer } from "../downloads/transfers";
@@ -404,14 +402,20 @@ function FileRow({
 }) {
   const toast = useToast();
   const { t } = useI18n();
-  const { current, isPlaying, playTrack, togglePlay } = usePlayer();
+  const { current, playTrack, togglePlay } = usePlayer();
   const playerActive = current?.id === item.id;
-  const playerPlaying = playerActive && isPlaying;
+
   const mediaType = mediaTypeFor(item);
+  const ext = extensionOf(item);
+  const offlineAction = useOfflineMenuAction(
+    item.asset_id,
+    item.title,
+    mediaType === "video" ? "video" : "audio",
+  );
   const icon = mediaType === "audio" ? "music_note" : "movie";
   const { token, refresh: refreshToken } = useMediaToken(item.asset_id);
   const [downloading, setDownloading] = useState(false);
-  const ext = extensionOf(item);
+
   const credit = [item.artist, item.album]
     .map((value) => value.trim())
     .filter((value) => value.length > 0)
@@ -439,7 +443,18 @@ function FileRow({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3 p-4">
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => (playerActive ? togglePlay() : playTrack(item, queue))}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        if (playerActive) togglePlay();
+        else playTrack(item, queue);
+      }}
+      className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-on-surface/8 focus-visible:-outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+    >
       <Thumbnail
         src={
           item.cover_url ??
@@ -448,50 +463,27 @@ function FileRow({
           null
         }
         icon={icon}
-        className="aspect-video w-20"
+        className="h-11 w-11 shrink-0"
       />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="truncate text-title-small text-on-surface">
-            {item.title}
-          </p>
-          {playerActive ? (
-            <NowPlayingIndicator />
-          ) : item.status !== "ready" ? (
-            <StatusChip status={item.status} />
-          ) : null}
-        </div>
-        <p className="mt-0.5 text-body-small text-on-surface-variant">
-          {formatBytes(item.file_size_bytes ?? 0)} ·{" "}
-          {(ext || t("common.file")).toUpperCase()} ·{" "}
-          {credit ? `${credit} · ` : ""}
-          {formatLabel(item.format_selector)} · {formatDate(item.downloaded_at)}
+        <p className="truncate text-title-small text-on-surface">
+          {item.title}
+        </p>
+        <p className="truncate text-body-small text-on-surface-variant">
+          {credit || formatLabel(item.format_selector)}
         </p>
       </div>
-      <div className="flex w-full min-w-0 items-center justify-between gap-1.5 sm:w-auto sm:justify-end">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <IconButton
-            variant={playerActive ? "filled" : "tonal"}
-            label={playerPlaying ? t("common.pause") : t("common.play")}
-            onClick={() =>
-              playerActive ? togglePlay() : playTrack(item, queue)
-            }
-          >
-            <Icon
-              name={playerPlaying ? "pause" : "play_arrow"}
-              className="text-[20px]"
-            />
-          </IconButton>
-          <OfflineButton
-            assetId={item.asset_id}
-            title={item.title}
-            kind={mediaType === "audio" ? "audio" : "video"}
-          />
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+      <div
+        className="flex shrink-0 items-center gap-1.5"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {item.status !== "ready" ? <StatusChip status={item.status} /> : null}
+        {playerActive ? <NowPlayingIndicator /> : null}
           <Menu
             label={t("common.moreActions")}
             actions={[
+              ...(offlineAction ? [offlineAction] : []),
               {
                 id: "download",
                 label: t("common.downloadFile"),
@@ -519,7 +511,6 @@ function FileRow({
               },
             ]}
           />
-        </div>
       </div>
       <TransferProgressInline assetId={item.asset_id} />
     </div>
