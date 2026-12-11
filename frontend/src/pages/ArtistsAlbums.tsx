@@ -14,7 +14,6 @@ import Icon from "../components/Icon";
 import IconButton from "../components/IconButton";
 import Menu from "../components/Menu";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
-import OfflineButton from "../components/OfflineButton";
 import SegmentedButton from "../components/SegmentedButton";
 import Spinner from "../components/Spinner";
 import Thumbnail from "../components/Thumbnail";
@@ -26,6 +25,7 @@ import { extensionOf, mediaTypeFor } from "../lib/trackDisplay";
 import { startDeviceTransfer } from "../downloads/transfers";
 import TransferProgressInline from "../components/TransferProgressInline";
 import { useImageCache } from "../offline/images";
+import { useOfflineMenuAction } from "../components/useOfflineMenuAction";
 
 type GroupTab = "artists" | "albums";
 
@@ -496,7 +496,7 @@ function TrackRow({
   queue: Track[];
   onEdit: () => void;
 }) {
-  const { current, isPlaying, playTrack, togglePlay } = usePlayer();
+  const { current, playTrack, togglePlay } = usePlayer();
   const toast = useToast();
   const { t } = useI18n();
   // Only ask for a token when the track has neither signed artwork URL nor a
@@ -510,7 +510,6 @@ function TrackRow({
   const artwork =
     track.cover_url ?? track.thumbnail_url ?? token?.thumbnail_url ?? null;
   const active = current?.id === track.id;
-  const playing = active && isPlaying;
   const mediaType = mediaTypeFor(track);
   const isImage = mediaType === "image";
   const credit = [track.artist, track.album]
@@ -518,6 +517,11 @@ function TrackRow({
     .filter((value) => value.length > 0)
     .join(" · ");
   const duration = formatDuration(track.duration_seconds);
+  const offlineAction = useOfflineMenuAction(
+    track.asset_id,
+    track.title,
+    mediaType === "video" ? "video" : "audio",
+  );
 
   async function handleDownload() {
     if (downloading || !track.asset_id) return;
@@ -548,70 +552,61 @@ function TrackRow({
 
   return (
     <div
-      className={`flex flex-wrap items-center gap-3 p-3 ${
+      role="button"
+      tabIndex={0}
+      onClick={() => (active ? togglePlay() : playTrack(track, queue))}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        if (active) togglePlay();
+        else playTrack(track, queue);
+      }}
+      className={`flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-on-surface/8 focus-visible:-outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
         active ? "bg-surface-container" : ""
       }`}
     >
       <Thumbnail
         src={artwork}
         icon="music_note"
-        className="h-11 w-11 rounded-md"
+        className="h-11 w-11 shrink-0"
       />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="truncate text-body-large text-on-surface">
-            {track.title}
-          </p>
-          {active ? <NowPlayingIndicator /> : null}
-        </div>
-        <p className="mt-0.5 truncate text-body-small text-on-surface-variant">
+        <p className="truncate text-title-small text-on-surface">
+          {track.title}
+        </p>
+        <p className="truncate text-body-small text-on-surface-variant">
           {credit || t("artists.unknownArtist")}
           {duration ? ` · ${duration}` : ""}
         </p>
       </div>
-      <div className="flex w-full min-w-0 items-center justify-between gap-1.5 sm:w-auto sm:justify-end">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <IconButton
-            variant={playing ? "filled" : "tonal"}
-            label={playing ? t("common.pause") : t("common.play")}
-            onClick={() => (active ? togglePlay() : playTrack(track, queue))}
-          >
-            <Icon
-              name={playing ? "pause" : "play_arrow"}
-              className="text-[20px]"
-            />
-          </IconButton>
-          {!isImage ? (
-            <OfflineButton
-              assetId={track.asset_id}
-              title={track.title}
-              kind={mediaType === "audio" ? "audio" : "video"}
-            />
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Menu
-            label={t("common.moreActions")}
-            actions={[
-              ...(!isImage
-                ? [
-                    {
-                      id: "download",
-                      label: t("common.downloadFile"),
-                      icon: "download",
-                      onSelect: () => void handleDownload(),
-                    },
-                  ]
-                : []),
-              {
-                id: "edit",
-                label: t("common.editDetails"),
-                icon: "edit",
-                onSelect: onEdit,
-              },
-            ]}
-          />
-        </div>
+      <div
+        className="flex shrink-0 items-center gap-1.5"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {active ? <NowPlayingIndicator /> : null}
+        <Menu
+          label={t("common.moreActions")}
+          actions={[
+            ...(!isImage && offlineAction ? [offlineAction] : []),
+            ...(!isImage
+              ? [
+                  {
+                    id: "download",
+                    label: t("common.downloadFile"),
+                    icon: "download",
+                    onSelect: () => void handleDownload(),
+                  },
+                ]
+              : []),
+            {
+              id: "edit",
+              label: t("common.editDetails"),
+              icon: "edit",
+              onSelect: onEdit,
+            },
+          ]}
+        />
       </div>
       <TransferProgressInline assetId={track.asset_id} />
     </div>
