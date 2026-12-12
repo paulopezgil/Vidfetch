@@ -514,6 +514,7 @@ class UserPlaylistOut(_ORMModel):
     name: str
     description: str = ""
     cover_path: str | None = None
+    cover_url: str | None = None
     track_count: int = 0
     owner_email: str = ""
     is_owner: bool = True

@@ -10,7 +10,9 @@ def test_valid_url():
     assert req.url == "https://youtube.com/watch?v=abc"
 
 
-@pytest.mark.parametrize("bad", ["", "   ", "not-a-url", "ftp://example.com/x", "javascript:alert(1)"])
+@pytest.mark.parametrize(
+    "bad", ["", "   ", "not-a-url", "ftp://example.com/x", "javascript:alert(1)"]
+)
 def test_invalid_url_rejected(bad):
     with pytest.raises(ValidationError):
         InfoRequest(url=bad)

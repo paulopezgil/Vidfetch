@@ -36,7 +36,7 @@ export const ar = {
 
   // ── nav.* ─────────────────────────────────────────────────────────────────
   "nav.main": "التنقل الرئيسي",
-  "nav.home": "الرئيسية",
+  "nav.home": "تحميل",
   "nav.library": "المكتبة",
   "nav.playlists": "قوائم التشغيل",
   "nav.settings": "الإعدادات",
@@ -376,6 +376,10 @@ export const ar = {
     "أعطِ القائمة اسمًا. يمكنك إضافة أغانٍ بعد ذلك.",
   "playlistDialog.name": "الاسم",
   "playlistDialog.description": "الوصف (اختياري)",
+  "playlistDialog.portrait": "الغلاف",
+  "playlistDialog.choosePortrait": "اختر صورة",
+  "playlistDialog.changePortrait": "تغيير الصورة",
+  "playlistDialog.removePortrait": "إزالة الصورة",
   "playlistDialog.nameRequired": "يلزم اسم للقائمة.",
   "playlistDialog.descriptionTooLong":
     "لا يمكن أن يتجاوز الوصف {max} حرفًا.",
@@ -709,6 +713,7 @@ export const ar = {
   "player.pickSong": "اختر أغنية لبدء الاستماع",
   "player.previous": "الأغنية السابقة",
   "player.next": "الأغنية التالية",
+  "player.shuffle": "تفعيل الترتيب العشوائي أو إيقافه",
   "player.seek": "موضع التشغيل",
   "player.positionOf": "{position} من {duration}",
   "player.minimize": "تصغير المشغل",

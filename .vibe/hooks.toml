@@ -1,0 +1,58 @@
+# Vibe hooks
+# Docs: https://docs.mistral.ai/vibe/code/cli/hooks
+#
+# pre_tool payloads carry no agent name, so session-agent records the agent
+# before every model call (pre_llm) and pre-tool-guard looks it up by
+# session_id. Subagents have their own session_id and a parent_session_id;
+# the guard applies the parent's rules when the parent is the planner or
+# builder. Switching agents with /agent takes effect on the next model call.
+
+[[hooks]]
+name = "session-agent"
+type = "pre_llm"
+description = "Record which agent this session is running, for pre-tool-guard"
+command = ".vibe/hooks/session-agent.sh"
+
+[[hooks]]
+name = "session-agent-cleanup"
+type = "session_end"
+description = "Forget the session's recorded agent and prune old records"
+command = ".vibe/hooks/session-agent.sh"
+
+# strict = true: if the guard crashes, times out, or prints non-JSON, the tool
+# call is denied rather than allowed.
+[[hooks]]
+name = "pre-tool-guard"
+type = "pre_tool"
+description = "Planner/builder/explore path and shell-command guard (early warning; branch protection is the real control)"
+match = "re:bash|process_start|write_file|edit|search_replace"
+command = ".vibe/hooks/pre-tool-guard.sh"
+strict = true
+
+# Explore -> Librarian coupling. post_agent payloads carry agent_name and
+# response_text directly, so these hooks need no session lookup.
+# 1. explore-drift: capture an Explore answer's "wiki drift" section into
+#    .vibe/knowledge/wiki/.drift/ (deterministic; cannot be forgotten).
+# 2. librarian-drift-enforce: while drift is pending, deny the main agent's final
+#    answer until it spawns the librarian subagent with the drift files.
+# 3. librarian-drift-cleanup: after a librarian run, clear the consumed drift files.
+[[hooks]]
+name = "explore-drift"
+type = "post_agent"
+match = "explore"
+description = "Capture Explore's wiki-drift section into .vibe/knowledge/wiki/.drift/"
+command = ".vibe/hooks/explore-drift.sh"
+
+[[hooks]]
+name = "librarian-drift-enforce"
+type = "post_agent"
+match = "main"
+description = "Block the main agent's final answer while librarian drift is pending, until it spawns the librarian subagent"
+command = ".vibe/hooks/librarian-drift-enforce.sh"
+
+[[hooks]]
+name = "librarian-drift-cleanup"
+type = "post_agent"
+match = "librarian"
+description = "Clear consumed drift files after a librarian subagent run"
+command = ".vibe/hooks/librarian-drift-cleanup.sh"

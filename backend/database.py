@@ -339,7 +339,8 @@ def get_item_by_filename(filename: str) -> Optional[dict]:
 def reset_downloading_items(playlist_id: str) -> None:
     """Reset in-flight items for a playlist back to pending."""
     _execute(
-        "UPDATE playlist_items SET status = 'pending' WHERE playlist_id = ? AND status = 'downloading'",
+        "UPDATE playlist_items SET status = 'pending' "
+        "WHERE playlist_id = ? AND status = 'downloading'",
         (playlist_id,),
     )
 
@@ -392,7 +393,8 @@ def mark_interrupted_tasks() -> None:
 def find_file_owner(filename: str) -> Optional[dict]:
     """Return the (title, video_id) for a downloaded file, if known."""
     row = _query_one(
-        "SELECT title, video_id FROM tasks WHERE output_filename = ? ORDER BY updated_at DESC LIMIT 1",
+        "SELECT title, video_id FROM tasks WHERE output_filename = ? "
+        "ORDER BY updated_at DESC LIMIT 1",
         (filename,),
     )
     if row:

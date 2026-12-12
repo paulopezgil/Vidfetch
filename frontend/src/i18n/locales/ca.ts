@@ -53,7 +53,7 @@ export const ca = {
 
   // ── nav.* — destinations, route titles and navigation chrome ──────────────
   "nav.main": "Navegació principal",
-  "nav.home": "Inici",
+  "nav.home": "Descarregar",
   "nav.library": "Biblioteca",
   "nav.playlists": "Llistes",
   "nav.settings": "Configuració",
@@ -398,6 +398,10 @@ export const ca = {
     "Posa un nom a la llista. Després hi pots afegir cançons.",
   "playlistDialog.name": "Nom",
   "playlistDialog.description": "Descripció (opcional)",
+  "playlistDialog.portrait": "Portada",
+  "playlistDialog.choosePortrait": "Tria una imatge",
+  "playlistDialog.changePortrait": "Canvia la imatge",
+  "playlistDialog.removePortrait": "Treu la imatge",
   "playlistDialog.nameRequired": "Cal un nom per a la llista.",
   "playlistDialog.descriptionTooLong":
     "La descripció no pot superar els {max} caràcters.",
@@ -746,6 +750,7 @@ export const ca = {
   "player.pickSong": "Tria una cançó per començar a escoltar",
   "player.previous": "Cançó anterior",
   "player.next": "Cançó següent",
+  "player.shuffle": "Activa o desactiva l’ordre aleatori",
   "player.seek": "Posició de reproducció",
   "player.positionOf": "{position} de {duration}",
   "player.minimize": "Minimitza el reproductor",

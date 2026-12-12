@@ -1,0 +1,29 @@
+# Planner subagent
+# Docs: https://docs.mistral.ai/vibe/code/cli/agents
+#
+# Started by the default agent through agents_spawn with a GitHub issue; not
+# selectable with --agent. config.toml sets enable_auto_approve = true: the
+# harness never prompts; the pre_tool guard hook is the only gate (the
+# planner's shell stays read-only).
+
+agent_type = "subagent"
+display_name = "Planner"
+description = "Turns a GitHub issue into a plan in docs/plans/; never writes code"
+system_prompt_id = "planner"
+
+# git: branch naming and commit conventions the plan must follow (the planner
+# does not create branches; the builder does, once the plan is approved).
+# backend/database/frontend: practices the plan must respect.
+enabled_skills = ["git", "backend", "database", "frontend"]
+
+# write_file and edit stay enabled: the planner writes docs/plans/ and docs/adr/,
+# and the pre_tool hook (hooks.toml) denies writes anywhere else.
+# process_start is disabled so every shell command goes through bash, which the
+# hook checks against a read-only allowlist (git status/log/diff/show/fetch/branch,
+# ls, cat, head, tail, wc, rg, grep, find, gh issue/pr view/list).
+# Subagents it starts (agents_spawn) get the planner's rules from the hook.
+# No MCP servers are configured; add "<server>_*" here for any write-capable one.
+disabled_tools = ["process_start"]
+
+[tools.bash]
+permission = "ask"

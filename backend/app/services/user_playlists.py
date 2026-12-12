@@ -18,11 +18,14 @@ every position inside one transaction without transient collisions.
 """
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 from uuid import UUID
 
 from ..core.db import Database
 from . import tracks
+from .storage import Storage, StorageError
 
 MAX_PAGE_SIZE = 200
 MAX_NAME_LENGTH = 200
@@ -623,3 +626,137 @@ async def reorder_tracks(
             identifier,
             owner,
         )
+
+
+# -- cover art --------------------------------------------------------------
+
+
+def cover_relative_path(
+    user_id: str | UUID,
+    playlist_id: str | UUID,
+    extension: str,
+) -> str:
+    """Return the storage-relative path for a playlist portrait."""
+    ext = extension.split(".")[-1].lower()
+    if ext not in tracks.COVER_EXTENSIONS:
+        raise ValueError("Unsupported cover extension.")
+    return f"user-playlists/{_as_uuid(user_id)}/{_as_uuid(playlist_id)}.{ext}"
+
+
+async def set_cover(
+    db: Database,
+    storage: Storage,
+    playlist_id: str | UUID,
+    user_id: str | UUID,
+    *,
+    content_type: str,
+    data: str,
+) -> str | None:
+    """Validate, store, and record a portrait for the caller's playlist.
+
+    Returns the stored relative path, or ``None`` when the playlist is missing,
+    owned by somebody else, or soft-deleted. The image is validated with the
+    same rules as track covers and replaces any cover with another extension.
+    """
+    identifier = _as_uuid(playlist_id)
+    owner = _as_uuid(user_id)
+    extension, payload = tracks.decode_cover(content_type, data)
+    relative = cover_relative_path(owner, identifier, extension)
+    destination = storage.validate_relative_path(relative)
+
+    async with db.transaction() as connection:
+        row = await connection.fetchrow(
+            f"select p.id, p.cover_path from {db.schema_sql}.user_playlists p "
+            f"where p.id = $1 and p.user_id = $2 and p.deleted_at is null "
+            f"for update",
+            identifier,
+            owner,
+        )
+        if row is None:
+            return None
+        previous = str(row["cover_path"] or "").strip() or None
+        await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(destination.write_bytes, payload)
+        await connection.execute(
+            f"update {db.schema_sql}.user_playlists "
+            f"set cover_path = $3, updated_at = now() "
+            f"where id = $1 and user_id = $2",
+            identifier,
+            owner,
+            relative,
+        )
+
+    if previous and previous != relative:
+        try:
+            await asyncio.to_thread(storage.delete_asset_file, previous)
+        except (OSError, StorageError):
+            pass
+    return relative
+
+
+async def delete_cover(
+    db: Database,
+    storage: Storage,
+    playlist_id: str | UUID,
+    user_id: str | UUID,
+) -> bool:
+    """Clear the caller's playlist portrait and remove the stored file."""
+    identifier = _as_uuid(playlist_id)
+    owner = _as_uuid(user_id)
+    async with db.transaction() as connection:
+        row = await connection.fetchrow(
+            f"select p.id, p.cover_path from {db.schema_sql}.user_playlists p "
+            f"where p.id = $1 and p.user_id = $2 and p.deleted_at is null "
+            f"for update",
+            identifier,
+            owner,
+        )
+        if row is None:
+            return False
+        previous = str(row["cover_path"] or "").strip() or None
+        await connection.execute(
+            f"update {db.schema_sql}.user_playlists "
+            f"set cover_path = null, updated_at = now() "
+            f"where id = $1 and user_id = $2",
+            identifier,
+            owner,
+        )
+
+    if previous:
+        try:
+            await asyncio.to_thread(storage.delete_asset_file, previous)
+        except (OSError, StorageError):
+            pass
+    return True
+
+
+async def resolve_cover_path(
+    db: Database,
+    storage: Storage,
+    playlist_id: str | UUID,
+    user_id: str | UUID,
+) -> Path | None:
+    """Return the on-disk portrait for a playlist, rejecting unsafe paths."""
+    identifier = _as_uuid(playlist_id)
+    owner = _as_uuid(user_id)
+    record = await db.fetchrow(
+        f"select p.cover_path from {db.schema_sql}.user_playlists p "
+        f"where p.id = $1 and p.user_id = $2 and p.deleted_at is null",
+        identifier,
+        owner,
+    )
+    if record is None:
+        return None
+    relative = (record["cover_path"] or "").strip()
+    if not relative:
+        return None
+    try:
+        path = storage.validate_relative_path(relative)
+    except (OSError, StorageError):
+        return None
+    # ``validate_relative_path`` resolves symlinks, so check the lexical entry
+    # too: a symlink planted at the cover path must never be served.
+    lexical = storage.root.joinpath(*PurePosixPath(relative).parts)
+    if path.is_symlink() or lexical.is_symlink() or not path.is_file():
+        return None
+    return path

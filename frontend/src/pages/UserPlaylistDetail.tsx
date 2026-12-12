@@ -19,10 +19,9 @@ import Card from "../components/Card";
 import ConfirmDialog from "../components/ConfirmDialog";
 import EmptyState from "../components/EmptyState";
 import Icon from "../components/Icon";
-import IconButton from "../components/IconButton";
 import Menu from "../components/Menu";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
-import OfflineButton from "../components/OfflineButton";
+import { useOfflineMenuAction } from "../components/useOfflineMenuAction";
 import PlaylistCollage from "../components/PlaylistCollage";
 import PlaylistDialog from "../components/PlaylistDialog";
 import SharePlaylistDialog from "../components/SharePlaylistDialog";
@@ -69,7 +68,6 @@ export default function UserPlaylistDetail() {
   const toast = useToast();
   const { t } = useI18n();
   const { playTrack, updateTrack } = usePlayer();
-
   const [detail, setDetail] = useState<UserPlaylistDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -323,6 +321,7 @@ export default function UserPlaylistDetail() {
         <div className="flex flex-col gap-5 sm:flex-row">
           <PlaylistCollage
             tracks={items}
+            coverUrl={detail.cover_url}
             className="aspect-square w-full sm:w-48"
           />
           <div className="min-w-0 flex-1">
@@ -407,7 +406,6 @@ export default function UserPlaylistDetail() {
                 key={track.id}
                 track={track}
                 index={index}
-                total={items.length}
                 queue={items}
                 reordering={reordering}
                 removing={removingId === track.id}
@@ -496,7 +494,7 @@ export default function UserPlaylistDetail() {
 function PlaylistTrackRow({
   track,
   index,
-  total,
+
   queue,
   reordering,
   removing,
@@ -508,7 +506,7 @@ function PlaylistTrackRow({
 }: {
   track: Track;
   index: number;
-  total: number;
+
   /** Tracks in playlist order, used as the player queue. */
   queue: Track[];
   reordering: boolean;
@@ -520,9 +518,9 @@ function PlaylistTrackRow({
   onRemove: () => void;
   onEdit: () => void;
 }) {
-  const { current, isPlaying, playTrack, togglePlay } = usePlayer();
+  const { current, playTrack, togglePlay } = usePlayer();
   const playerActive = current?.id === track.id;
-  const playerPlaying = playerActive && isPlaying;
+
   // A custom cover is already signed; otherwise use the track's signed
   // thumbnail and only mint a token when neither is present.
   const { token } = useMediaToken(
@@ -537,6 +535,11 @@ function PlaylistTrackRow({
   const isImage = mediaType === "image";
   const toast = useToast();
   const { t } = useI18n();
+  const offlineAction = useOfflineMenuAction(
+    track.asset_id,
+    track.title,
+    mediaType === "video" ? "video" : "audio",
+  );
   const [downloading, setDownloading] = useState(false);
 
   async function handleDownload() {
@@ -567,71 +570,44 @@ function PlaylistTrackRow({
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
-      <span className="w-6 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
+    <li
+      role="button"
+      tabIndex={0}
+      onClick={() => (playerActive ? togglePlay() : playTrack(track, queue))}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        if (playerActive) togglePlay();
+        else playTrack(track, queue);
+      }}
+      className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-on-surface/8 focus-visible:-outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+    >
+      <span className="w-5 shrink-0 text-end text-label-medium tabular-nums text-on-surface-variant">
         {index + 1}
       </span>
-      <Thumbnail src={src} icon={trackIcon(track)} className="h-12 w-12" />
+      <Thumbnail src={src} icon={trackIcon(track)} className="h-11 w-11 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="truncate text-body-large text-on-surface">
-            {track.title}
-          </p>
-          {playerActive ? <NowPlayingIndicator /> : null}
-        </div>
-        <p className="mt-0.5 flex items-center gap-2 truncate text-label-medium text-on-surface-variant">
-          {track.duration_seconds ? (
-            <span className="tabular-nums">
-              {formatDuration(track.duration_seconds)}
-            </span>
-          ) : null}
-          {credit ? <span className="truncate">{credit}</span> : null}
+        <p className="truncate text-title-small text-on-surface">
+          {track.title}
+        </p>
+        <p className="truncate text-body-small text-on-surface-variant">
+          {credit ||
+            (track.duration_seconds
+              ? formatDuration(track.duration_seconds)
+              : "")}
         </p>
       </div>
-      <div className="flex w-full items-center justify-between gap-1 sm:w-auto sm:justify-end">
-        <div className="flex min-w-0 items-center gap-1">
-          {!readOnly ? (
-            <>
-              <IconButton
-                label={t("userPlaylist.moveUp")}
-                onClick={onMoveUp}
-                disabled={index === 0 || reordering || removing}
-              >
-                <Icon name="arrow_upward" className="text-[20px]" />
-              </IconButton>
-              <IconButton
-                label={t("userPlaylist.moveDown")}
-                onClick={onMoveDown}
-                disabled={index === total - 1 || reordering || removing}
-              >
-                <Icon name="arrow_downward" className="text-[20px]" />
-              </IconButton>
-            </>
-          ) : null}
-          <IconButton
-            variant={playerActive ? "filled" : "tonal"}
-            label={playerPlaying ? t("common.pause") : t("common.play")}
-            onClick={() =>
-              playerActive ? togglePlay() : playTrack(track, queue)
-            }
-          >
-            <Icon
-              name={playerPlaying ? "pause" : "play_arrow"}
-              className="text-[20px]"
-            />
-          </IconButton>
-          {!isImage ? (
-            <OfflineButton
-              assetId={track.asset_id}
-              title={track.title}
-              kind={mediaType === "audio" ? "audio" : "video"}
-            />
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
+      <div
+        className="flex shrink-0 items-center gap-1.5"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {playerActive ? <NowPlayingIndicator /> : null}
           <Menu
+            disabled={reordering || removing}
             label={t("common.moreActions")}
             actions={[
+              ...(offlineAction ? [offlineAction] : []),
               ...(!isImage
                 ? [
                     {
@@ -644,6 +620,18 @@ function PlaylistTrackRow({
                 : []),
               ...(!readOnly
                 ? [
+                    {
+                      id: "move-up",
+                      label: t("userPlaylist.moveUp"),
+                      icon: "arrow_upward",
+                      onSelect: onMoveUp,
+                    },
+                    {
+                      id: "move-down",
+                      label: t("userPlaylist.moveDown"),
+                      icon: "arrow_downward",
+                      onSelect: onMoveDown,
+                    },
                     {
                       id: "edit",
                       label: t("common.editDetails"),
@@ -661,7 +649,6 @@ function PlaylistTrackRow({
                 : []),
             ]}
           />
-        </div>
       </div>
       <TransferProgressInline assetId={track.asset_id} />
     </li>

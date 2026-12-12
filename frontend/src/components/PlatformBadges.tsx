@@ -8,15 +8,15 @@
  */
 
 export const PLATFORMS = [
-  { id: "youtube", name: "YouTube" },
-  { id: "youtube-music", name: "YouTube Music" },
-  { id: "tiktok", name: "TikTok" },
-  { id: "instagram", name: "Instagram" },
-  { id: "facebook", name: "Facebook" },
-  { id: "x", name: "X" },
-  { id: "vimeo", name: "Vimeo" },
-  { id: "soundcloud", name: "SoundCloud" },
-  { id: "twitch", name: "Twitch" },
+  { id: "youtube", name: "YouTube", url: "https://www.youtube.com" },
+  { id: "youtube-music", name: "YouTube Music", url: "https://music.youtube.com" },
+  { id: "tiktok", name: "TikTok", url: "https://www.tiktok.com" },
+  { id: "instagram", name: "Instagram", url: "https://www.instagram.com" },
+  { id: "facebook", name: "Facebook", url: "https://www.facebook.com" },
+  { id: "x", name: "X", url: "https://x.com" },
+  { id: "vimeo", name: "Vimeo", url: "https://vimeo.com" },
+  { id: "soundcloud", name: "SoundCloud", url: "https://soundcloud.com" },
+  { id: "twitch", name: "Twitch", url: "https://www.twitch.tv" },
 ] as const;
 
 export type PlatformId = (typeof PLATFORMS)[number]["id"];
@@ -47,31 +47,36 @@ interface PlatformBadgesProps {
 }
 
 /**
- * Informational row of supported platforms.
+ * Row of supported platforms.
  *
- * The visible platform name is the accessible label; the mark is decorative, so
- * no chip needs a title or aria-label of its own.
+ * Each chip is a link to the platform's own site, so the section works as a
+ * shortcut. The visible platform name is the accessible label; the mark is
+ * decorative, so the link needs no `aria-label` of its own.
  */
 export default function PlatformBadges({ className = "" }: PlatformBadgesProps) {
   return (
     <ul className={`flex flex-wrap gap-2 ${className}`}>
       {PLATFORMS.map((platform) => (
-        <li
-          key={platform.id}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-container-high py-1 ps-2.5 pe-3 text-label-large text-on-surface-variant"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width={18}
-            height={18}
-            fill="currentColor"
-            aria-hidden="true"
-            focusable="false"
-            className="h-[18px] w-[18px] shrink-0"
+        <li key={platform.id} className="inline-flex max-w-full">
+          <a
+            href={platform.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-container-high py-1 ps-2.5 pe-3 text-label-large text-on-surface-variant transition-colors hover:bg-surface-container-highest hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <path d={MARK_PATHS[platform.id]} />
-          </svg>
-          <span className="truncate">{platform.name}</span>
+            <svg
+              viewBox="0 0 24 24"
+              width={18}
+              height={18}
+              fill="currentColor"
+              aria-hidden="true"
+              focusable="false"
+              className="h-[18px] w-[18px] shrink-0"
+            >
+              <path d={MARK_PATHS[platform.id]} />
+            </svg>
+            <span className="truncate">{platform.name}</span>
+          </a>
         </li>
       ))}
     </ul>

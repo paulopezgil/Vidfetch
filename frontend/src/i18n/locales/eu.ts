@@ -36,7 +36,7 @@ export const eu = {
 
   // ── nav.* ─────────────────────────────────────────────────────────────────
   "nav.main": "Nabigazio nagusia",
-  "nav.home": "Hasiera",
+  "nav.home": "Deskargatu",
   "nav.library": "Liburutegia",
   "nav.playlists": "Zerrendak",
   "nav.settings": "Ezarpenak",
@@ -383,6 +383,10 @@ export const eu = {
     "Eman izen bat zerrendari. Ondoren abestiak gehi ditzakezu.",
   "playlistDialog.name": "Izena",
   "playlistDialog.description": "Deskribapena (aukerakoa)",
+  "playlistDialog.portrait": "Azala",
+  "playlistDialog.choosePortrait": "Aukeratu irudi bat",
+  "playlistDialog.changePortrait": "Aldatu irudia",
+  "playlistDialog.removePortrait": "Kendu irudia",
   "playlistDialog.nameRequired": "Zerrendak izen bat behar du.",
   "playlistDialog.descriptionTooLong":
     "Deskribapenak ezin ditu {max} karaktere baino gehiago izan.",
@@ -727,6 +731,7 @@ export const eu = {
   "player.pickSong": "Aukeratu abesti bat entzuten hasteko",
   "player.previous": "Aurreko abestia",
   "player.next": "Hurrengo abestia",
+  "player.shuffle": "Ausazko ordena aktibatu edo desaktibatu",
   "player.seek": "Erreprodukzioaren posizioa",
   "player.positionOf": "{position} / {duration}",
   "player.minimize": "Minimizatu erreproduzigailua",

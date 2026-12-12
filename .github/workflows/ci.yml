@@ -29,6 +29,8 @@ jobs:
           pip install -r backend/requirements.txt -r backend/requirements-dev.txt
       - name: Run pytest
         run: python -m pytest backend/tests -q
+      - name: Run ruff
+        run: ruff check backend
 
   frontend:
     name: Frontend build
