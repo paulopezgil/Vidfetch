@@ -4,6 +4,49 @@ All notable changes to Vidfetch are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); releases follow
 Semantic Versioning and are cut from `main`.
 
+## [v2.8.1] — 2026-12-13
+
+### Changed
+
+- **Downloads open on the music profile.** The format menu starts on
+  **Música (MP3 320)** for every source, not only for audio-only ones, because
+  most downloads are songs; the three video levels stay one click away in the
+  menu. A source that reports no video height still cannot choose a video level
+  at all. In v2.7.0 the menu opened on **Normal** (up to 720p).
+- **The URL field empties when a download starts.** The Inici page returns to
+  its "paste a URL" state once the server accepts the download instead of
+  keeping the URL that is already running.
+
+### Fixed
+
+- **Playlist job cards name what the profile produces.** An MP3 playlist
+  download reads "Cançó 3 de 12" instead of "Vídeo 3 de 12", and its item
+  progress bar is named after the song too.
+- **Recently finished downloads are the ones that finished last.** The list is
+  ordered by completion time, newest first, instead of relying on the order the
+  API returns; a long playlist no longer pushes newer downloads out of it.
+- Per-song child jobs of a playlist download no longer appear as their own
+  failed or finished rows in the Downloads tab.
+- **Failed playlist songs are retried, not listed.** Each item of a playlist
+  download now gets up to five attempts with a short backoff before it is
+  recorded as failed, and the run keeps going either way. Only transient
+  failures are retried: a missing source URL, an item that is not a video, an
+  item with no stable identity and a cancellation still fail on the first
+  attempt. The playlist row reports "N of M items failed"; the failing songs no
+  longer appear as separate failed downloads.
+- **Playback no longer reports sound it is not making.** The player publishes
+  "playing" to the app and the lock screen only when the audio element is
+  actually producing audio, and it notices a `play()` that never settles
+  instead of waiting for the next track boundary. Coming back from a frozen
+  page repairs the player at the position it was playing, and a prefetched
+  track whose signed URL expired or failed to load is reloaded rather than
+  promoted, so unlocking no longer shows a song paused at 0:00 that only stops
+  and plays again. Repairs are bounded: at most one reload and two attempts
+  before the player stays paused and waits for the user.
+- Re-downloading a playlist or a song keeps one cached asset per track: the
+  playlist and the direct download paths derive the same options hash, pinned
+  by an integration test against a real PostgreSQL.
+
 ## [v2.7.0] — 2026-12-01
 
 ### Added

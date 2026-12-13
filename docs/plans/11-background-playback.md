@@ -207,6 +207,13 @@ previous ends, (b) the lock screen shows title, artist and artwork, (c) the play
 pause / next / previous buttons on the lock screen drive the app, (d) skipping from
 the lock screen still prefetches the following song.
 
+> Extended by #40 (`docs/plans/40-screen-off-playback.md`): the same run must also lock
+> the screen for **more than five minutes across a track boundary** and confirm the audio
+> and the lock-screen clock agree, that the bar matches the audio after unlocking, and
+> that the play button alone recovers a track whose element was left unusable. The
+> clock-over-silence and paused-at-0:00 symptoms this plan shipped with are that fix's
+> checklist items 1-4.
+
 ## Proof (paste the real output in the PR)
 
 ```

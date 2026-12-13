@@ -84,7 +84,9 @@ The long-lived `v2` branch was merged and deleted after the v2.0.x releases.
 - [x] Final release checks and `v2.6.3` release/tag from `main`.
 - [x] Final release checks and `v2.7.0` release/tag from `main`.
 - [ ] Live production smoke test on Vercel + VPS + Supabase Cloud.
-- [ ] Playlist-item retry job creation.
+- [x] Automatic retry of failed playlist items (up to 5 attempts per item, recorded once).
+- [ ] User-triggered per-item playlist retry (`POST /api/downloads` with `playlist_id`
+      still answers 400, `backend/app/api/routes/downloads.py:84-89`).
 - [ ] Playlist cover streaming endpoint.
 - [ ] Cache eviction UI.
 - [ ] v1 data backup/fresh-start confirmation.

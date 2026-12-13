@@ -233,6 +233,8 @@ export const eu = {
   "info.video": "Bideoa",
   "info.videoCountOne": "{count} bideo",
   "info.videoCountMany": "{count} bideo",
+  "info.songCountOne": "{count} abesti",
+  "info.songCountMany": "{count} abesti",
   "info.format": "Formatua",
   "info.embedSubs": "Txertatu azpitituluak eskuragarri badaude",
   "info.starting": "Hasten…",
@@ -244,13 +246,14 @@ export const eu = {
   "job.playlistPrefix": "Erreprodukzio-zerrenda · ",
   "job.playlistItemPrefix": "Zerrendatik · ",
   "job.videoOf": "Bideoa {index}/{total}",
-  "job.videoIndex": "Bideoa {index}",
+  "job.songOf": "Abestia {index}/{total}",
   "job.cancelAria": "Bertan behera utzi {title} prestatzea",
   "job.cancel": "Bertan behera utzi",
   "job.cancelling": "Bertan behera uzten…",
   "job.preparing": "Fitxategia zerbitzarian prestatzen ari da…",
   "job.progressAria": "{title} prestatzeko aurrerapena",
   "job.itemProgressAria": "{index}. bideoaren aurrerapena",
+  "job.songProgressAria": "{index}. abestiaren aurrerapena",
   "job.etaRemaining": "{eta} falta dira",
   "job.failed": "Ezin izan da fitxategia prestatu.",
 
@@ -708,7 +711,7 @@ export const eu = {
     "Kopiatu bideo edo YouTube-ko erreprodukzio-zerrenda baten helbidea eta itsatsi Hasierako eremuan. Sakatu kontsultaren botoia zer deskarga daitekeen ikusteko.",
   "help.downloadStep2Title": "Aukeratu kalitatea",
   "help.downloadStep2Detail":
-    "Kalitate-menuan aukeratu «Gutxienekoa» (480p arte; behar izanez gero, altuera txikiagoetara jaisten da), «Normala» (720p arte, bideo eta zerrendetarako lehenespena, behar izanez gero altuera txikiagoetara ere jaisten dena) edo «Gehienekoa» (eskuragarri dagoen kalitate onena). Soinua soilik duten iturburuetarako aukera bakarra dago, «Musika (MP3 320)», eta hori da lehenetsia; zerbitzariak soinua MP3ra bihurtu ezin badu, jatorrizko audio-fitxategia bidaltzen du. Zerbitzariak aukeratutako bideo-kalitatea eman ezin badu, aurkitzen duen fluxurik onena hartzen du automatikoki, beraz kalitate bat aukeratzeak ez du inoiz deskarga blokeatzen. Bideoak azpitituluak onartzen baditu eta nahi badituzu, aktibatu «Txertatu azpitituluak eskuragarri badaude» deskargatu aurretik.",
+    "Kalitate-menuan aukeratu «Gutxienekoa» (480p arte; behar izanez gero, altuera txikiagoetara jaisten da), «Normala» (720p arte, behar izanez gero altuera txikiagoetara ere jaisten dena) edo «Gehienekoa» (eskuragarri dagoen kalitate onena). Kalitate-menua beti «Musika (MP3 320)» aukeran irekitzen da, eta hori da lehenetsia; soinua soilik duten iturburuetarako aukera bakarra da; zerbitzariak soinua MP3ra bihurtu ezin badu, jatorrizko audio-fitxategia bidaltzen du. Zerbitzariak aukeratutako bideo-kalitatea eman ezin badu, aurkitzen duen fluxurik onena hartzen du automatikoki, beraz kalitate bat aukeratzeak ez du inoiz deskarga blokeatzen. Bideoak azpitituluak onartzen baditu eta nahi badituzu, aktibatu «Txertatu azpitituluak eskuragarri badaude» deskargatu aurretik.",
   "help.downloadStep3Title": "Hasi deskarga",
   "help.downloadStep3Detail":
     "Elementu bakoitzaren aurrerapena Hasieran erakusten da. Aplikazioaren gainerako ataletan nabiga dezakezu deskargak jarraitzen duen bitartean. Fitxategia zerbitzarian dagoenean, zatitan bidaltzen da gailura eta aplikazioak transferentziaren abiadura duen aurrerapen-barra erakusten du.",

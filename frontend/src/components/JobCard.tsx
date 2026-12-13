@@ -3,6 +3,7 @@ import type { DownloadJob } from "../types/v2";
 import { isActiveJob } from "../types/v2";
 import { formatBytes, formatEta, formatSpeed } from "../lib";
 import { formatLabel } from "../lib/formats";
+import { jobItemNoun } from "../lib/jobs";
 import { useI18n } from "../i18n";
 import Card from "./Card";
 import StatusChip from "./StatusChip";
@@ -28,23 +29,32 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
   const isPlaylist = job.kind === "playlist";
   const itemCount = job.item_count || (isPlaylist ? 0 : 1);
   const showItemProgress = isPlaylist && itemCount > 1;
-  const itemLabel =
+  // The music profile produces songs, so an audio job is never "video 3 of
+  // 12". Video-quality jobs keep the video wording.
+  const isSong = jobItemNoun(job) === "song";
+  // Only a playlist, or a per-song child job that already reports a position,
+  // has one. A child job never gets here without a count: they are inserted
+  // terminal, so the card only ever renders them as history.
+  const showItemPosition =
     (isPlaylist && itemCount > 1) ||
-    (isPlaylistItem && (job.item_index > 0 || Boolean(job.current_item_title)))
-      ? itemCount > 0
-        ? t("job.videoOf", {
-            index: Math.max(job.item_index, 1),
-            total: itemCount,
-          })
-        : t("job.videoIndex", { index: Math.max(job.item_index, 1) })
-      : "";
+    (isPlaylistItem &&
+      itemCount > 0 &&
+      (job.item_index > 0 || Boolean(job.current_item_title)));
+  const itemLabel = showItemPosition
+    ? t(isSong ? "job.songOf" : "job.videoOf", {
+        index: Math.max(job.item_index, 1),
+        total: itemCount,
+      })
+    : "";
+  const countKey = isSong
+    ? itemCount === 1
+      ? "info.songCountOne"
+      : "info.songCountMany"
+    : itemCount === 1
+      ? "info.videoCountOne"
+      : "info.videoCountMany";
   const playlistCount =
-    isPlaylist && itemCount > 0
-      ? t(
-          itemCount === 1 ? "info.videoCountOne" : "info.videoCountMany",
-          { count: itemCount },
-        )
-      : "";
+    isPlaylist && itemCount > 0 ? t(countKey, { count: itemCount }) : "";
   const waiting =
     indeterminateStatuses.has(job.status) && job.progress === 0;
   const progressStatus = job.status === "ready" ? "completed" : job.status;
@@ -126,7 +136,7 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
         <div className="mt-2">
           <ProgressBar
             value={job.current_item_progress}
-            label={t("job.itemProgressAria", {
+            label={t(isSong ? "job.songProgressAria" : "job.itemProgressAria", {
               index: Math.max(job.item_index, 1),
             })}
           />

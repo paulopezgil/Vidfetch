@@ -1,7 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useReducer, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
-import type { DownloadJob, MediaInfo } from "../types/v2";
+import type { MediaInfo } from "../types/v2";
 import { getInfo } from "../lib/api";
+import {
+  dashboardReducer,
+  initialDashboardState,
+} from "../lib/dashboardState";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
 import PlatformBadges from "../components/PlatformBadges";
@@ -11,16 +15,8 @@ import Spinner from "../components/Spinner";
 import TransferPanel from "../components/TransferPanel";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
+import { downloadListSections } from "../lib/jobs";
 import { useI18n } from "../i18n";
-
-/** Show finished jobs for this long after they reach a terminal state. */
-const RECENT_WINDOW_MS = 10 * 60 * 1000;
-
-function isRecentJob(job: DownloadJob): boolean {
-  const stamp = job.completed_at ?? job.updated_at;
-  const time = Date.parse(stamp);
-  return Number.isFinite(time) && Date.now() - time < RECENT_WINDOW_MS;
-}
 
 /** Adapt the v2 `MediaInfo` payload to the shape `InfoPreview` renders. */
 function toInfoResult(info: MediaInfo): InfoResult {
@@ -56,44 +52,42 @@ export default function Dashboard() {
   const toast = useToast();
   const { t } = useI18n();
   const { activeJobs, finishedJobs, createJob, cancelJob } = useDownloads();
-  const [info, setInfo] = useState<InfoResult | null>(null);
+  // The URL field and the preview are one piece of state: a started download
+  // clears both, which is what returns the page to "paste a URL".
+  const [{ url, submittedUrl, info, infoError }, dispatch] = useReducer(
+    dashboardReducer,
+    initialDashboardState,
+  );
   const [infoLoading, setInfoLoading] = useState(false);
-  const [infoError, setInfoError] = useState<string | null>(null);
-  const [submittedUrl, setSubmittedUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const recentFinished = useMemo(
-    () =>
-      finishedJobs
-        .filter((job) => job.status === "ready")
-        .filter(isRecentJob)
-        .slice(0, 3),
+  // The two finished sections. Per-song child jobs are left out: the playlist
+  // row already carries their state and progress, so a failed playlist must not
+  // also read as its 40 failed songs.
+  const { failed: failedJobs, recent: recentFinished } = useMemo(
+    () => downloadListSections(finishedJobs),
     [finishedJobs],
   );
 
-  // Failed downloads are surfaced in their own section only, never mixed into
-  // the finished list or the library. Polling already returns them.
-  const failedJobs = useMemo(
-    () => finishedJobs.filter((job) => job.status === "failed"),
-    [finishedJobs],
+  const handleFetch = useCallback(
+    async (url: string) => {
+      setInfoLoading(true);
+      dispatch({ type: "typing", url });
+      try {
+        const result = await getInfo(url);
+        dispatch({ type: "preview", url, info: toInfoResult(result) });
+      } catch (e) {
+        dispatch({
+          type: "previewFailed",
+          url,
+          message: e instanceof Error ? e.message : t("dashboard.infoFailed"),
+        });
+      } finally {
+        setInfoLoading(false);
+      }
+    },
+    [t],
   );
-
-  const handleFetch = useCallback(async (url: string) => {
-    setInfoLoading(true);
-    setInfoError(null);
-    setInfo(null);
-    setSubmittedUrl(url);
-    try {
-      const result = await getInfo(url);
-      setInfo(toInfoResult(result));
-    } catch (e) {
-      setInfoError(
-        e instanceof Error ? e.message : t("dashboard.infoFailed"),
-      );
-    } finally {
-      setInfoLoading(false);
-    }
-  }, [t]);
 
   const handleDownload = useCallback(
     async (opts: {
@@ -112,6 +106,12 @@ export default function Dashboard() {
           idempotency_key: newIdempotencyKey(),
         });
         toast(t("dashboard.downloadStarted"), "info");
+        // The download is running: drop the resolved preview and its URL so
+        // the page returns to "paste a URL" and the active-downloads section,
+        // instead of leaving the user on the media card with the finished URL
+        // still in the field. A failed create keeps the preview so it can be
+        // retried.
+        dispatch({ type: "downloadStarted" });
       } catch (e) {
         toast(
           e instanceof Error ? e.message : t("dashboard.downloadFailed"),
@@ -140,7 +140,13 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-      <UrlInput onFetch={handleFetch} loading={infoLoading} error={infoError} />
+      <UrlInput
+        value={url}
+        onChange={(next) => dispatch({ type: "typing", url: next })}
+        onFetch={handleFetch}
+        loading={infoLoading}
+        error={infoError}
+      />
 
       {infoLoading ? (
         <div className="flex items-center justify-center gap-3 py-10 text-body-medium text-on-surface-variant">

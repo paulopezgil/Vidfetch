@@ -251,6 +251,8 @@ export const ca = {
   "info.video": "Vídeo",
   "info.videoCountOne": "{count} vídeo",
   "info.videoCountMany": "{count} vídeos",
+  "info.songCountOne": "{count} cançó",
+  "info.songCountMany": "{count} cançons",
   "info.format": "Format",
   "info.embedSubs": "Incrusta els subtítols si estan disponibles",
   "info.starting": "S’està iniciant…",
@@ -262,13 +264,14 @@ export const ca = {
   "job.playlistPrefix": "Llista de reproducció · ",
   "job.playlistItemPrefix": "De la llista · ",
   "job.videoOf": "Vídeo {index} de {total}",
-  "job.videoIndex": "Vídeo {index}",
+  "job.songOf": "Cançó {index} de {total}",
   "job.cancelAria": "Cancel·la la preparació de {title}",
   "job.cancel": "Cancel·la",
   "job.cancelling": "Cancel·lant…",
   "job.preparing": "S’està preparant el fitxer al servidor…",
   "job.progressAria": "Progrés de preparació de {title}",
   "job.itemProgressAria": "Progrés del vídeo {index}",
+  "job.songProgressAria": "Progrés de la cançó {index}",
   "job.etaRemaining": "{eta} restants",
   "job.failed": "No s’ha pogut preparar el fitxer.",
 
@@ -727,7 +730,7 @@ export const ca = {
     "Copia l’adreça d’un vídeo o d’una llista de YouTube i enganxa-la al camp d’Inici. Prem el botó de consulta per veure què es pot descarregar.",
   "help.downloadStep2Title": "Tria la qualitat",
   "help.downloadStep2Detail":
-    "Al menú de qualitat tria «Mínima» (fins a 480p; baixa automàticament a altures menors si cal), «Normal» (fins a 720p, l’opció per defecte per a vídeos i llistes, que també baixa a altures menors si cal) o «Màxima» (la millor qualitat disponible). Per a les fonts que només tenen so hi ha una única opció, «Música (MP3 320)», que és la predeterminada; si el servidor no pot convertir el so a MP3, envia el fitxer d’àudio original. Si el servidor no pot servir la qualitat de vídeo triada, agafa automàticament el millor flux que trobi, així que triar una qualitat no bloqueja mai la descàrrega. Si el vídeo admet subtítols i els vols, activa «Incrusta els subtítols si estan disponibles» abans de descarregar.",
+    "Al menú de qualitat tria «Mínima» (fins a 480p; baixa automàticament a altures menors si cal), «Normal» (fins a 720p, que també baixa a altures menors si cal) o «Màxima» (la millor qualitat disponible). El menú de qualitat s’obre sempre en «Música (MP3 320)», que és l’opció per defecte; per a les fonts que només tenen so és l’única opció; si el servidor no pot convertir el so a MP3, envia el fitxer d’àudio original. Si el servidor no pot servir la qualitat de vídeo triada, agafa automàticament el millor flux que trobi, així que triar una qualitat no bloqueja mai la descàrrega. Si el vídeo admet subtítols i els vols, activa «Incrusta els subtítols si estan disponibles» abans de descarregar.",
   "help.downloadStep3Title": "Inicia la descàrrega",
   "help.downloadStep3Detail":
     "El progrés de cada element es mostra a Inici. Pots seguir navegant per la resta de l’aplicació mentre la descàrrega continua. Quan el fitxer ja és al servidor, s’envia al dispositiu per lots i l’aplicació mostra una barra de progrés amb la velocitat de la transferència.",

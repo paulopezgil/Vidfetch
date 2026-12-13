@@ -83,6 +83,17 @@ export function resolveFormat(
   return audioOnly ? "mp3" : selected;
 }
 
+/**
+ * Profile a fresh preview starts on: music. Most downloads are songs, and the
+ * video levels stay one click away in the menu.
+ */
+export const DEFAULT_FORMAT: DownloadFormat = "mp3";
+
+/** The profile a preview opens on, honouring the audio-only rule. */
+export function defaultFormat(audioOnly: boolean): DownloadFormat {
+  return resolveFormat(audioOnly, DEFAULT_FORMAT);
+}
+
 /** True when a value is one of the profiles the backend accepts. */
 export function isDownloadFormat(value: string): value is DownloadFormat {
   return DOWNLOAD_FORMATS.has(value as DownloadFormat);
