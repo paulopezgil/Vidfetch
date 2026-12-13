@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
-import type { DownloadJob, MediaInfo } from "../types/v2";
+import type { MediaInfo } from "../types/v2";
 import { getInfo } from "../lib/api";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
@@ -11,16 +11,8 @@ import Spinner from "../components/Spinner";
 import TransferPanel from "../components/TransferPanel";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
+import { downloadListSections } from "../lib/jobs";
 import { useI18n } from "../i18n";
-
-/** Show finished jobs for this long after they reach a terminal state. */
-const RECENT_WINDOW_MS = 10 * 60 * 1000;
-
-function isRecentJob(job: DownloadJob): boolean {
-  const stamp = job.completed_at ?? job.updated_at;
-  const time = Date.parse(stamp);
-  return Number.isFinite(time) && Date.now() - time < RECENT_WINDOW_MS;
-}
 
 /** Adapt the v2 `MediaInfo` payload to the shape `InfoPreview` renders. */
 function toInfoResult(info: MediaInfo): InfoResult {
@@ -62,19 +54,11 @@ export default function Dashboard() {
   const [submittedUrl, setSubmittedUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const recentFinished = useMemo(
-    () =>
-      finishedJobs
-        .filter((job) => job.status === "ready")
-        .filter(isRecentJob)
-        .slice(0, 3),
-    [finishedJobs],
-  );
-
-  // Failed downloads are surfaced in their own section only, never mixed into
-  // the finished list or the library. Polling already returns them.
-  const failedJobs = useMemo(
-    () => finishedJobs.filter((job) => job.status === "failed"),
+  // The two finished sections. Per-song child jobs are left out: the playlist
+  // row already carries their state and progress, so a failed playlist must not
+  // also read as its 40 failed songs.
+  const { failed: failedJobs, recent: recentFinished } = useMemo(
+    () => downloadListSections(finishedJobs),
     [finishedJobs],
   );
 

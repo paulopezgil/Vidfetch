@@ -21,3 +21,50 @@ export function jobItemNoun(
 ): JobItemNoun {
   return isAudioJob(job) ? "song" : "video";
 }
+
+/** Show finished jobs for this long after they reach a terminal state. */
+export const RECENT_WINDOW_MS = 10 * 60 * 1000;
+
+/** Most recently finished jobs the Downloads tab lists. */
+const RECENT_LIMIT = 3;
+
+/** The two lists the Downloads tab renders below the active downloads. */
+export interface DownloadListSections {
+  /** Every download that failed, however old. */
+  failed: DownloadJob[];
+  /** The newest ready downloads of the last few minutes. */
+  recent: DownloadJob[];
+}
+
+function finishedStamp(job: DownloadJob): number {
+  return Date.parse(job.completed_at ?? job.updated_at);
+}
+
+function isRecentJob(job: DownloadJob, now: number): boolean {
+  const time = finishedStamp(job);
+  return Number.isFinite(time) && now - time < RECENT_WINDOW_MS;
+}
+
+/**
+ * Split the finished jobs into the sections the Downloads tab shows.
+ *
+ * Per-song child jobs (`kind === "playlist_item"`) are dropped: a playlist
+ * download is one `playlist` job whose row already carries the state, the
+ * progress and the error, so its 40 songs would otherwise appear as 40 extra
+ * failed or finished downloads. The filtering lives here, not in
+ * `DownloadsProvider`, because `Library` and `PlaylistDetail` need the full
+ * list.
+ */
+export function downloadListSections(
+  finishedJobs: readonly DownloadJob[],
+  now: number = Date.now(),
+): DownloadListSections {
+  const listed = finishedJobs.filter((job) => job.kind !== "playlist_item");
+
+  return {
+    failed: listed.filter((job) => job.status === "failed"),
+    recent: listed
+      .filter((job) => job.status === "ready" && isRecentJob(job, now))
+      .slice(0, RECENT_LIMIT),
+  };
+}

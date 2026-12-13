@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DownloadJob } from "../types/v2";
-import { isAudioJob, jobItemNoun } from "./jobs";
+import { downloadListSections, isAudioJob, jobItemNoun } from "./jobs";
 
 function makeJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
   return {
@@ -61,5 +61,98 @@ describe("jobItemNoun", () => {
 
   it("keeps calling a video job's items videos", () => {
     expect(jobItemNoun(makeJob({ format_selector: "normal" }))).toBe("video");
+  });
+});
+
+const NOW = Date.parse("2026-01-01T12:00:00Z");
+
+/** A finished job whose terminal stamp is `minutesAgo` before `NOW`. */
+function finished(
+  id: string,
+  status: DownloadJob["status"],
+  minutesAgo: number,
+  overrides: Partial<DownloadJob> = {},
+): DownloadJob {
+  const stamp = new Date(NOW - minutesAgo * 60_000).toISOString();
+  return makeJob({
+    id,
+    status,
+    completed_at: stamp,
+    updated_at: stamp,
+    ...overrides,
+  });
+}
+
+describe("downloadListSections", () => {
+  it("never lists the per-song child jobs of a playlist download", () => {
+    // A playlist download is one playlist job plus one `playlist_item` job per
+    // song. The playlist row already carries the state and the progress, so the
+    // songs must not appear as extra failed or finished downloads.
+    const { failed, recent } = downloadListSections(
+      [
+        finished("playlist", "failed", 1),
+        finished("song-1", "failed", 2, { kind: "playlist_item" }),
+        finished("song-2", "failed", 3, { kind: "playlist_item" }),
+        finished("ready-playlist", "ready", 4, { kind: "playlist" }),
+        finished("song-3", "ready", 5, { kind: "playlist_item" }),
+      ],
+      NOW,
+    );
+
+    expect(failed.map((job) => job.id)).toEqual(["playlist"]);
+    expect(recent.map((job) => job.id)).toEqual(["ready-playlist"]);
+  });
+
+  it("splits failed from ready and drops cancelled jobs", () => {
+    const { failed, recent } = downloadListSections(
+      [
+        finished("ok-1", "ready", 1),
+        finished("bad-1", "failed", 2),
+        finished("gone-1", "cancelled", 3),
+        finished("ok-2", "ready", 4),
+      ],
+      NOW,
+    );
+
+    expect(failed.map((job) => job.id)).toEqual(["bad-1"]);
+    expect(recent.map((job) => job.id)).toEqual(["ok-1", "ok-2"]);
+  });
+
+  it("keeps only the last ten minutes of finished downloads", () => {
+    const { recent } = downloadListSections(
+      [
+        finished("fresh", "ready", 1),
+        finished("edge", "ready", 9),
+        finished("stale", "ready", 11),
+      ],
+      NOW,
+    );
+
+    expect(recent.map((job) => job.id)).toEqual(["fresh", "edge"]);
+  });
+
+  it("falls back to updated_at when a job has no completed_at", () => {
+    const { recent } = downloadListSections(
+      [
+        finished("stamped", "ready", 2, { completed_at: null }),
+        {
+          ...finished("unstamped", "ready", 0),
+          completed_at: null,
+          updated_at: new Date(NOW - 30 * 60_000).toISOString(),
+        },
+      ],
+      NOW,
+    );
+
+    expect(recent.map((job) => job.id)).toEqual(["stamped"]);
+  });
+
+  it("lists at most three recently finished downloads", () => {
+    const { recent } = downloadListSections(
+      ["a", "b", "c", "d"].map((id) => finished(id, "ready", 1)),
+      NOW,
+    );
+
+    expect(recent.map((job) => job.id)).toEqual(["a", "b", "c"]);
   });
 });
