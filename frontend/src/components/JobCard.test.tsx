@@ -40,14 +40,6 @@ function render(job: DownloadJob): string {
   return renderToStaticMarkup(<JobCard job={job} />);
 }
 
-/** The first tag in `markup` containing `needle`, e.g. `aria-label="…"`. */
-function tagContaining(markup: string, needle: string): string {
-  const tags = markup.match(/<[a-zA-Z][^>]*>/g) ?? [];
-  const tag = tags.find((candidate) => candidate.includes(needle));
-  if (!tag) throw new Error(`no tag containing ${needle} in markup:\n${markup}`);
-  return tag;
-}
-
 describe("JobCard item wording", () => {
   it("calls the items of a music download songs", () => {
     // Regression for #32: an MP3 playlist download read as "Vídeo 3 de 12",
