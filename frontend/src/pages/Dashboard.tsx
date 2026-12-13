@@ -112,6 +112,13 @@ export default function Dashboard() {
           idempotency_key: newIdempotencyKey(),
         });
         toast(t("dashboard.downloadStarted"), "info");
+        // The download is running: drop the resolved preview and its URL so
+        // the page returns to "paste a URL" and the active-downloads section,
+        // instead of leaving the user on the media card. A failed create keeps
+        // the preview so it can be retried.
+        setInfo(null);
+        setInfoError(null);
+        setSubmittedUrl("");
       } catch (e) {
         toast(
           e instanceof Error ? e.message : t("dashboard.downloadFailed"),
