@@ -4,7 +4,7 @@ All notable changes to Vidfetch are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); releases follow
 Semantic Versioning and are cut from `main`.
 
-## [Unreleased]
+## [v2.7.0] — 2026-12-01
 
 ### Added
 
