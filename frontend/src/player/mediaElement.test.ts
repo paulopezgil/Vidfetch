@@ -4,6 +4,7 @@ import {
   HAVE_CURRENT_DATA,
   HAVE_METADATA,
   HAVE_NOTHING,
+  freshSourceProblem,
   isProducingAudio,
   sourceProblem,
   type PlayableElement,
@@ -92,6 +93,37 @@ describe("sourceProblem", () => {
         now: NOW,
       }),
     ).toBe("error");
+  });
+});
+
+describe("freshSourceProblem", () => {
+  const OPTIONS = { expiresAt: NOW + 60_000, now: NOW };
+
+  it("does not refuse a source that was just assigned", () => {
+    // `media.src = url; media.load()` leaves the element at HAVE_NOTHING by
+    // spec. That is the normal state of a source about to play, and reading it
+    // as a problem is what refused every ordinary start.
+    expect(freshSourceProblem(makeElement({ readyState: HAVE_NOTHING }), OPTIONS)).toBe(
+      "none",
+    );
+  });
+
+  it("agrees with sourceProblem on the problems that survive loading", () => {
+    expect(freshSourceProblem(makeElement({ src: "" }), OPTIONS)).toBe("no-src");
+    expect(freshSourceProblem(makeElement({ error: { code: 3 } }), OPTIONS)).toBe(
+      "error",
+    );
+    expect(freshSourceProblem(makeElement(), { expiresAt: 0, now: NOW })).toBe(
+      "expired",
+    );
+  });
+
+  it("still reports a source that never loaded once it has had the chance", () => {
+    // The stale-readiness reason stays available for callers that resume an
+    // element which was supposed to be loaded already.
+    expect(sourceProblem(makeElement({ readyState: HAVE_NOTHING }), OPTIONS)).toBe(
+      "unloaded",
+    );
   });
 });
 

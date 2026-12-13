@@ -47,6 +47,36 @@ export function sourceProblem(
   element: PlayableElement,
   options: { expiresAt: number; now?: number },
 ): SourceProblem {
+  return checkSource(element, options, true);
+}
+
+/**
+ * Why a source that was *just assigned* cannot play, or `"none"`.
+ *
+ * `media.src = url; media.load()` puts the element back at `HAVE_NOTHING` by
+ * spec, so the state right after a load is `"unloaded"` — that is a source
+ * waiting to be read, not a broken one. Only the problems loading cannot fix
+ * (`"no-src"`, `"error"`, `"expired"`) refuse the start; readiness is judged
+ * afterwards, by `isProducingAudio`.
+ */
+export function freshSourceProblem(
+  element: PlayableElement,
+  options: { expiresAt: number; now?: number },
+): SourceProblem {
+  return checkSource(element, options, false);
+}
+
+/**
+ * Shared check, in the actionable order: a media error usually drops
+ * `readyState` back to `HAVE_NOTHING`, and the error is the reason worth
+ * reporting. `requireLoaded` is the one difference between a resume of an
+ * element that should already be loaded and the start of a fresh one.
+ */
+function checkSource(
+  element: PlayableElement,
+  options: { expiresAt: number; now?: number },
+  requireLoaded: boolean,
+): SourceProblem {
   const now = options.now ?? Date.now();
   if (!element.src) return "no-src";
   if (element.error !== null && element.error !== undefined) return "error";
@@ -54,7 +84,7 @@ export function sourceProblem(
   if (options.expiresAt === 0 || now >= options.expiresAt - EXPIRY_MARGIN_MS) {
     return "expired";
   }
-  if (element.readyState < HAVE_METADATA) return "unloaded";
+  if (requireLoaded && element.readyState < HAVE_METADATA) return "unloaded";
   return "none";
 }
 

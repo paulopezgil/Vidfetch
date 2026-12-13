@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { HAVE_CURRENT_DATA, HAVE_METADATA, HAVE_NOTHING } from "./mediaElement";
 import {
+  MAX_RELOADS,
+  MAX_REPAIRS,
+  freshRepairBudget,
   reconcilePlayback,
   repairFor,
+  startFreshPlayback,
   startPlayback,
-  swapPlayback,
   type PlayOutcome,
 } from "./playback";
 
@@ -266,91 +269,136 @@ describe("startPlayback", () => {
   });
 });
 
-describe("swapPlayback", () => {
-  it("pauses the outgoing element and starts the incoming one exactly once", async () => {
-    const outgoing = fakeElement({ paused: false, readyState: HAVE_CURRENT_DATA });
-    const incoming = fakeElement({ src: "https://api.test/api/media/asset-2?token=s" });
+describe("startFreshPlayback", () => {
+  it("plays a source that was assigned one line ago", async () => {
+    // `media.src = url; media.load()` leaves `readyState` at HAVE_NOTHING, so
+    // the ordinary start — `playTrack`, the slow `advance`, `previous`, every
+    // repair reload — is exactly this element. Refusing it as "unloaded" is what
+    // left every normal start silent.
+    const target = fakeElement({ readyState: HAVE_NOTHING });
 
-    const outcome = await swapPlayback({
-      incoming: incoming.element,
-      outgoing: outgoing.element,
+    const outcome = await startFreshPlayback(target.element, {
       expiresAt: EXPIRES_AT,
       now: NOW,
     });
 
+    expect(target.play).toHaveBeenCalledTimes(1);
     expect(outcome).toEqual({ status: "playing" });
-    expect(outgoing.pause).toHaveBeenCalledTimes(1);
-    expect(incoming.play).toHaveBeenCalledTimes(1);
-    // The old track must be silenced before the new one is asked to sound.
-    expect(outgoing.calls).toContain("pause");
   });
 
-  it("silences the outgoing element even when the incoming one cannot start", async () => {
-    const outgoing = fakeElement({ paused: false, readyState: HAVE_CURRENT_DATA });
-    const incoming = fakeElement({ src: "" });
+  it("still refuses a fresh element with no source or an error", async () => {
+    const empty = fakeElement({ readyState: HAVE_NOTHING, src: "" });
+    const broken = fakeElement({ readyState: HAVE_NOTHING, error: { code: 4 } });
 
-    const outcome = await swapPlayback({
-      incoming: incoming.element,
-      outgoing: outgoing.element,
+    await expect(
+      startFreshPlayback(empty.element, { expiresAt: EXPIRES_AT, now: NOW }),
+    ).resolves.toEqual({ status: "unusable", problem: "no-src" });
+    await expect(
+      startFreshPlayback(broken.element, { expiresAt: EXPIRES_AT, now: NOW }),
+    ).resolves.toEqual({ status: "unusable", problem: "error" });
+    expect(empty.play).not.toHaveBeenCalled();
+    expect(broken.play).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a fresh element whose token expired", async () => {
+    const target = fakeElement({ readyState: HAVE_NOTHING });
+
+    const outcome = await startFreshPlayback(target.element, {
+      expiresAt: NOW,
+      now: NOW,
+    });
+
+    expect(outcome).toEqual({ status: "unusable", problem: "expired" });
+    expect(target.play).not.toHaveBeenCalled();
+  });
+
+  it("watches a freshly loaded element the same way as any other start", async () => {
+    // A `play()` that resolves while the element stays silent.
+    const target = fakeElement({
+      readyState: HAVE_NOTHING,
+      play: () => Promise.resolve(),
+    });
+
+    const outcome = await startFreshPlayback(target.element, {
       expiresAt: EXPIRES_AT,
       now: NOW,
     });
 
-    expect(outcome).toEqual({ status: "unusable", problem: "no-src" });
-    expect(outgoing.pause).toHaveBeenCalledTimes(1);
-    expect(incoming.play).not.toHaveBeenCalled();
-  });
-
-  it("reports a swap whose play() is refused", async () => {
-    const outgoing = fakeElement({ paused: false, readyState: HAVE_CURRENT_DATA });
-    const incoming = fakeElement({ play: () => Promise.reject(new Error("NotAllowed")) });
-
-    const outcome = await swapPlayback({
-      incoming: incoming.element,
-      outgoing: outgoing.element,
-      expiresAt: EXPIRES_AT,
-      now: NOW,
-    });
-
-    expect(outcome.status).toBe("rejected");
-    expect(outgoing.pause).toHaveBeenCalledTimes(1);
-  });
-
-  it("never pauses the element it is about to play", async () => {
-    const element = fakeElement({ paused: false, readyState: HAVE_CURRENT_DATA });
-
-    await swapPlayback({
-      incoming: element.element,
-      outgoing: element.element,
-      expiresAt: EXPIRES_AT,
-      now: NOW,
-    });
-
-    expect(element.pause).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ status: "stalled" });
   });
 });
 
 describe("repairFor", () => {
+  const pressed = { repairs: 1, reloads: 0 };
+  const reloaded = { repairs: 1, reloads: 1 };
+
   it("repairs nothing when playback really started", () => {
-    expect(repairFor({ status: "playing" }, false)).toBe("none");
+    expect(repairFor({ status: "playing" }, freshRepairBudget())).toBe("none");
   });
 
-  it("reloads an unusable source", () => {
+  it("reloads an unusable source once", () => {
     const unusable: PlayOutcome = { status: "unusable", problem: "expired" };
-    expect(repairFor(unusable, false)).toBe("reload");
+    expect(repairFor(unusable, freshRepairBudget())).toBe("reload");
   });
 
-  it("reloads after a rejected play()", () => {
-    expect(repairFor({ status: "rejected", error: new Error("x") }, false)).toBe(
-      "reload",
+  it("reloads after a rejected play() once", () => {
+    const rejected: PlayOutcome = { status: "rejected", error: new Error("x") };
+    expect(repairFor(rejected, freshRepairBudget())).toBe("reload");
+  });
+
+  it("gives up instead of reloading a second time", () => {
+    // The loop the reviewer found: reload -> fail -> reload, minting a media
+    // token per iteration. One reload per failure, then the player stays paused
+    // until the user asks again.
+    const unusable: PlayOutcome = { status: "unusable", problem: "error" };
+    expect(reloaded.reloads).toBe(MAX_RELOADS);
+    expect(repairFor(unusable, reloaded)).toBe("give-up");
+    expect(repairFor({ status: "rejected", error: new Error("y") }, reloaded)).toBe(
+      "give-up",
     );
   });
 
-  it("re-presses play on a stalled element, then reloads once a retry was spent", () => {
+  it("re-presses play on a stalled element before paying for a source", () => {
     // A silent, loaded element usually starts on a second press; reloading it
     // first would throw away the buffered source.
-    expect(repairFor({ status: "stalled" }, false)).toBe("resume");
-    expect(repairFor({ status: "stalled" }, true)).toBe("reload");
+    expect(repairFor({ status: "stalled" }, freshRepairBudget())).toBe("resume");
+  });
+
+  it("reloads a stalled element once a press was already spent", () => {
+    expect(repairFor({ status: "stalled" }, pressed)).toBe("reload");
+  });
+
+  it("stops after a bounded number of repairs", () => {
+    const stalled: PlayOutcome = { status: "stalled" };
+    expect(repairFor(stalled, { repairs: MAX_REPAIRS, reloads: 0 })).toBe("give-up");
+    expect(repairFor(stalled, { repairs: MAX_REPAIRS, reloads: MAX_RELOADS })).toBe(
+      "give-up",
+    );
+  });
+
+  it("terminates for every outcome once the budget is spent", () => {
+    // Walk the loop the provider performs: every repair spends budget, so a
+    // source that never starts ends in "give-up" and never reloads twice.
+    const outcomes: PlayOutcome[] = [
+      { status: "stalled" },
+      { status: "rejected", error: new Error("z") },
+      { status: "unusable", problem: "unloaded" },
+    ];
+    for (const outcome of outcomes) {
+      let repairs = 0;
+      let reloads = 0;
+      const seen: string[] = [];
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const repair = repairFor(outcome, { repairs, reloads });
+        seen.push(repair);
+        if (repair === "none" || repair === "give-up") break;
+        repairs += 1;
+        if (repair === "reload") reloads += 1;
+      }
+      expect(seen[seen.length - 1]).toBe("give-up");
+      expect(reloads).toBeLessThanOrEqual(MAX_RELOADS);
+      expect(seen.length).toBeLessThanOrEqual(MAX_REPAIRS + 1);
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import {
+  freshSourceProblem,
   isProducingAudio,
   sourceProblem,
   type PlayableElement,
@@ -55,17 +56,43 @@ export interface StartOptions {
  *
  * The source is checked first: an element whose signed URL expired while the
  * page was frozen is unusable, and playing it would only produce a silent
- * failure later. `play()` is then called exactly once — never retried here, so
- * a caller that publishes state can rely on one outcome per request.
+ * failure later. This variant is for *resuming* an element that should already
+ * be loaded, so a source that never read its metadata is refused too; a start
+ * straight after `load()` must use `startFreshPlayback` instead.
+ *
+ * `play()` is then called exactly once — never retried here, so a caller that
+ * publishes state can rely on one outcome per request.
  */
 export function startPlayback(
   element: PlayableElement,
   options: StartOptions,
 ): Promise<PlayOutcome> {
-  const problem = sourceProblem(element, {
-    expiresAt: options.expiresAt,
-    now: options.now,
-  });
+  return requestPlay(element, options, sourceProblem(element, options));
+}
+
+/**
+ * Start an element whose source was assigned a moment ago.
+ *
+ * `media.src = url; media.load()` resets `readyState` to `HAVE_NOTHING`, so
+ * every ordinary start — `playTrack`, the slow `advance`, `previous`, and every
+ * repair reload — is an element that has not read a byte yet. Judging that as
+ * unusable refused all of them; only the problems a load cannot fix stop this
+ * start, and whether sound is actually coming out is decided afterwards by
+ * `isProducingAudio`.
+ */
+export function startFreshPlayback(
+  element: PlayableElement,
+  options: StartOptions,
+): Promise<PlayOutcome> {
+  return requestPlay(element, options, freshSourceProblem(element, options));
+}
+
+/** Refuse an unusable source, or ask the element to play it exactly once. */
+function requestPlay(
+  element: PlayableElement,
+  options: StartOptions,
+  problem: SourceProblem,
+): Promise<PlayOutcome> {
   if (problem !== "none") {
     return Promise.resolve({ status: "unusable", problem });
   }
@@ -106,49 +133,61 @@ export function startPlayback(
 }
 
 /** What the player should do about an outcome it just published. */
-export type Repair = "none" | "resume" | "reload";
+export type Repair = "none" | "resume" | "reload" | "give-up";
 
 /**
- * Recovery for an outcome that is not `"playing"`.
+ * Repairs one start may trigger before the player stops trying.
  *
- * `stalled` re-presses play on the same, already buffered element first: a
- * reload would throw that buffer away. `rejected` and `unusable` need a fresh
- * source, which is what `loadSource` mints.
+ * Bound on purpose: every `"reload"` mints a fresh media token over the
+ * network, so a source that cannot start must end in `"give-up"` and wait for
+ * the user instead of reloading forever.
  */
-export function repairFor(outcome: PlayOutcome, retryUsed: boolean): Repair {
-  switch (outcome.status) {
-    case "playing":
-      return "none";
-    case "unusable":
-    case "rejected":
-      return "reload";
-    case "stalled":
-      return retryUsed ? "reload" : "resume";
-  }
+export const MAX_REPAIRS = 2;
+
+/** Reloads one start may trigger. One reload per failure, never a loop. */
+export const MAX_RELOADS = 1;
+
+/** How much recovery a start has already spent. */
+export interface RepairBudget {
+  /** Repairs attempted since the start was requested. */
+  repairs: number;
+  /** Of those, the ones that loaded a fresh source. */
+  reloads: number;
+}
+
+/** Budget for a start that has not been repaired yet. */
+export function freshRepairBudget(): RepairBudget {
+  return { repairs: 0, reloads: 0 };
 }
 
 /**
- * Pause what was audible, then start what should replace it.
+ * Recovery for an outcome that is not `"playing"`, and the end of the line.
  *
- * The outgoing element is paused before the incoming one is asked to play, so a
- * refused swap can never leave two sources running at once.
+ * `stalled` re-presses play on the same, already buffered element first: a
+ * reload would throw that buffer away. `rejected` and `unusable` need a fresh
+ * source, which is what `loadSource` mints — but that costs a token request, so
+ * it happens at most `MAX_RELOADS` times and at most `MAX_REPAIRS` repairs are
+ * spent before the player gives up and stays paused.
  */
-export function swapPlayback(input: {
-  incoming: PlayableElement;
-  outgoing: PlayableElement | null;
-  expiresAt: number;
-  now?: number;
-  timeoutMs?: number;
-  clock?: PlayClock;
-}): Promise<PlayOutcome> {
-  const { incoming, outgoing } = input;
-  if (outgoing && outgoing !== incoming) outgoing.pause();
-  return startPlayback(incoming, {
-    expiresAt: input.expiresAt,
-    now: input.now,
-    timeoutMs: input.timeoutMs,
-    clock: input.clock,
-  });
+export function repairFor(outcome: PlayOutcome, budget: RepairBudget): Repair {
+  if (outcome.status === "playing") return "none";
+
+  const repairs = Math.max(0, budget.repairs);
+  const reloads = Math.max(0, budget.reloads);
+  if (repairs >= MAX_REPAIRS) return "give-up";
+  const mayReload = reloads < MAX_RELOADS;
+
+  switch (outcome.status) {
+    case "unusable":
+    case "rejected":
+      // Nothing but a fresh source can help, and it is not free.
+      return mayReload ? "reload" : "give-up";
+    case "stalled":
+      // The source is loaded and unexpired, so press play on it once before
+      // throwing its buffer away.
+      if (repairs === 0) return "resume";
+      return mayReload ? "reload" : "give-up";
+  }
 }
 
 /** Whether the player was supposed to be making sound. */
