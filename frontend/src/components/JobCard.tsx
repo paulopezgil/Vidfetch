@@ -32,18 +32,20 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
   // The music profile produces songs, so an audio job is never "video 3 of
   // 12". Video-quality jobs keep the video wording.
   const isSong = jobItemNoun(job) === "song";
-  const itemLabel =
+  // Only a playlist, or a per-song child job that already reports a position,
+  // has one. A child job never gets here without a count: they are inserted
+  // terminal, so the card only ever renders them as history.
+  const showItemPosition =
     (isPlaylist && itemCount > 1) ||
-    (isPlaylistItem && (job.item_index > 0 || Boolean(job.current_item_title)))
-      ? itemCount > 0
-        ? t(isSong ? "job.songOf" : "job.videoOf", {
-            index: Math.max(job.item_index, 1),
-            total: itemCount,
-          })
-        : t(isSong ? "job.songIndex" : "job.videoIndex", {
-            index: Math.max(job.item_index, 1),
-          })
-      : "";
+    (isPlaylistItem &&
+      itemCount > 0 &&
+      (job.item_index > 0 || Boolean(job.current_item_title)));
+  const itemLabel = showItemPosition
+    ? t(isSong ? "job.songOf" : "job.videoOf", {
+        index: Math.max(job.item_index, 1),
+        total: itemCount,
+      })
+    : "";
   const countKey = isSong
     ? itemCount === 1
       ? "info.songCountOne"
