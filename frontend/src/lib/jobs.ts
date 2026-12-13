@@ -54,6 +54,10 @@ function isRecentJob(job: DownloadJob, now: number): boolean {
  * failed or finished downloads. The filtering lives here, not in
  * `DownloadsProvider`, because `Library` and `PlaylistDetail` need the full
  * list.
+ *
+ * `recent` is ordered by the finished stamp, newest first: the API lists jobs
+ * by `created_at`, so a long download that finished last arrives first and the
+ * slice would otherwise keep the wrong three.
  */
 export function downloadListSections(
   finishedJobs: readonly DownloadJob[],
@@ -65,6 +69,7 @@ export function downloadListSections(
     failed: listed.filter((job) => job.status === "failed"),
     recent: listed
       .filter((job) => job.status === "ready" && isRecentJob(job, now))
+      .sort((a, b) => finishedStamp(b) - finishedStamp(a))
       .slice(0, RECENT_LIMIT),
   };
 }
