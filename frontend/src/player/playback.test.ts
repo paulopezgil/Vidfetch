@@ -5,6 +5,7 @@ import {
   MAX_REPAIRS,
   freshRepairBudget,
   reconcilePlayback,
+  recoveryFor,
   repairFor,
   startFreshPlayback,
   startPlayback,
@@ -399,6 +400,57 @@ describe("repairFor", () => {
       expect(reloads).toBeLessThanOrEqual(MAX_RELOADS);
       expect(seen.length).toBeLessThanOrEqual(MAX_REPAIRS + 1);
     }
+  });
+});
+
+describe("recoveryFor", () => {
+  it("never restarts audio the user asked to stop", () => {
+    // A pause that arrives while `play()` is pending: the repair must not undo
+    // it, whether the element stalled or the source went bad.
+    expect(recoveryFor({ status: "stalled" }, freshRepairBudget(), "paused")).toBe(
+      "none",
+    );
+    expect(
+      recoveryFor(
+        { status: "unusable", problem: "expired" },
+        freshRepairBudget(),
+        "paused",
+      ),
+    ).toBe("none");
+    expect(
+      recoveryFor(
+        { status: "rejected", error: new Error("NotAllowed") },
+        freshRepairBudget(),
+        "paused",
+      ),
+    ).toBe("none");
+  });
+
+  it("repairs a start the user still wants", () => {
+    expect(recoveryFor({ status: "stalled" }, freshRepairBudget(), "playing")).toBe(
+      "resume",
+    );
+    expect(
+      recoveryFor(
+        { status: "unusable", problem: "error" },
+        freshRepairBudget(),
+        "playing",
+      ),
+    ).toBe("reload");
+  });
+
+  it("stays quiet once the budget is spent", () => {
+    const spent = { repairs: MAX_REPAIRS, reloads: MAX_RELOADS };
+    expect(recoveryFor({ status: "stalled" }, spent, "playing")).toBe("give-up");
+    expect(
+      recoveryFor({ status: "unusable", problem: "expired" }, spent, "playing"),
+    ).toBe("give-up");
+  });
+
+  it("publishes nothing more when the start really worked", () => {
+    expect(recoveryFor({ status: "playing" }, freshRepairBudget(), "playing")).toBe(
+      "none",
+    );
   });
 });
 

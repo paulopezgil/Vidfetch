@@ -190,6 +190,26 @@ export function repairFor(outcome: PlayOutcome, budget: RepairBudget): Repair {
   }
 }
 
+/** What to do after a start attempt, once the user's wish is accounted for. */
+export type Recovery = "none" | "resume" | "reload" | "give-up";
+
+/**
+ * The whole decision after a start that did not produce audio.
+ *
+ * `repairFor` picks the repair the outcome asks for; this refuses it when the
+ * user asked for silence while `play()` was in flight. A pause is never undone
+ * by a repair: only the user's own press starts audio again.
+ */
+export function recoveryFor(
+  outcome: PlayOutcome,
+  budget: RepairBudget,
+  intent: PlaybackIntent,
+): Recovery {
+  const repair = repairFor(outcome, budget);
+  if (repair === "none" || repair === "give-up") return repair;
+  return intent === "paused" ? "none" : repair;
+}
+
 /** Whether the player was supposed to be making sound. */
 export type PlaybackIntent = "playing" | "paused";
 

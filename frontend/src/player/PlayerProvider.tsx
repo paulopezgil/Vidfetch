@@ -27,7 +27,7 @@ import {
   MAX_RELOADS,
   freshRepairBudget,
   reconcilePlayback,
-  repairFor,
+  recoveryFor,
   startFreshPlayback,
   startPlayback,
   type PlaybackIntent,
@@ -546,18 +546,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
 
         setPlaying(false);
-        // The user paused while `play()` was in flight. Their intent wins: no
-        // repair may start audio they asked to stop.
-        if (intentRef.current === "paused") return;
-
-        const repair = repairFor(outcome, budgetRef.current);
-        if (repair === "give-up") {
+        const recovery = recoveryFor(
+          outcome,
+          budgetRef.current,
+          intentRef.current,
+        );
+        if (recovery === "none") return;
+        if (recovery === "give-up") {
           // Out of recovery: stop asking. Pretending to keep trying would only
           // loop, and the press that follows reloads at the remembered place.
           setIntent("paused");
           return;
         }
-        if (repair === "reload") {
+        if (recovery === "reload") {
           budgetRef.current = {
             repairs: budgetRef.current.repairs + 1,
             reloads: budgetRef.current.reloads + 1,
@@ -565,15 +566,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           void loadSource(track, true, lastPositionRef.current);
           return;
         }
-        if (repair === "resume") {
-          // The same, already buffered element: press play again before paying
-          // for a fresh source.
-          budgetRef.current = {
-            repairs: budgetRef.current.repairs + 1,
-            reloads: budgetRef.current.reloads,
-          };
-          startAndPublishRef.current(media, track, expiresAt, false);
-        }
+        // The same, already buffered element: press play again before paying
+        // for a fresh source.
+        budgetRef.current = {
+          repairs: budgetRef.current.repairs + 1,
+          reloads: budgetRef.current.reloads,
+        };
+        startAndPublishRef.current(media, track, expiresAt, false);
       });
     },
     [loadSource, resetBudget, setIntent, setPlaying],
