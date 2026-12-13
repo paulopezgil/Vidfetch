@@ -22,6 +22,17 @@ import {
   type ResolvedSource,
 } from "./lookahead";
 import { bindMediaSessionActions, syncMediaSession } from "./mediaSession";
+import { isProducingAudio } from "./mediaElement";
+import {
+  MAX_RELOADS,
+  freshRepairBudget,
+  reconcilePlayback,
+  recoveryFor,
+  startFreshPlayback,
+  startPlayback,
+  type PlaybackIntent,
+  type RepairBudget,
+} from "./playback";
 
 /**
  * Next track resolved ahead of time, already assigned to an idle audio element.
@@ -99,21 +110,8 @@ function mediaKindFor(track: Track): MediaKind {
 }
 
 /**
- * `media.play()` rejects on autoplay policy or a replaced source.
- *
- * `onRejected` lets a caller that started playback optimistically (the prefetch
- * swap) fall back to the regular, asynchronous load path.
+ * Stop one element and drop its source, leaving every other element alone.
  */
-function attemptPlay(media: HTMLMediaElement, onRejected?: () => void): void {
-  const result = media.play();
-  if (result && typeof result.catch === "function") {
-    result.catch(() => {
-      onRejected?.();
-    });
-  }
-}
-
-/** Stop one element and drop its source, leaving every other element alone. */
 function detach(element: HTMLMediaElement): void {
   element.pause();
   element.removeAttribute("src");
@@ -170,22 +168,89 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const volumeRef = useRef(1);
   const expiresAtRef = useRef(0);
   const loadIdRef = useRef(0);
-  const retryRef = useRef(0);
+  /**
+   * What the user last asked for, independent of what the element proved.
+   *
+   * A provisional `setPlaying(false)` while a source loads, or a failed start,
+   * must not be mistaken for a request to stay silent: a repair only ever
+   * restarts audio when this still says the user wanted sound.
+   */
+  const intentRef = useRef<PlaybackIntent>("paused");
+  /** Bumped on every intent change, so an in-flight load can tell it went stale. */
+  const intentSeqRef = useRef(0);
+  /**
+   * Recovery this start has already spent.
+   *
+   * `repairFor` decides from it, so a source that cannot start gives up after
+   * one reload instead of reloading forever and minting a token per attempt.
+   */
+  const budgetRef = useRef<RepairBudget>(freshRepairBudget());
   /** Lookahead source for the next track, or `null` when none is ready. */
   const prefetchRef = useRef<PrefetchedNext | null>(null);
   /** Generation counter for lookahead resolutions; stale ones are dropped. */
   const prefetchIdRef = useRef(0);
   /** Object URL of the current local copy, revoked on every source change. */
   const blobUrlRef = useRef<string | null>(null);
+  /**
+   * Last position the UI published, in seconds.
+   *
+   * A frozen page can come back with an element that has lost its source and
+   * its `currentTime`; the position the user saw is the only place left to
+   * resume from, so it is remembered here and never overwritten by a failed
+   * load.
+   */
+  const lastPositionRef = useRef(0);
+  /**
+   * Load currently in flight (`loadIdRef` value), or `0` when none is.
+   *
+   * A resume must not start a second load on top of one that is already
+   * resolving a fresh source. Keying it by load id means a cancelled load can
+   * never leave the flag stuck on.
+   */
+  const pendingLoadIdRef = useRef(0);
 
   const endedRef = useRef<() => void>(() => {});
   const errorRef = useRef<() => void>(() => {});
-  const canPlayRef = useRef<() => void>(() => {});
   const prefetchNextRef = useRef<() => void>(() => {});
+  /**
+   * Start `media` and publish what it actually did.
+   *
+   * Held in a ref because both `loadSource` and `swapTrack` need it while it
+   * needs `loadSource` to repair. `fresh` picks the pre-check: the one for a
+   * source that was just handed to a `load()`ed element, or the one for an
+   * element that was supposed to be loaded already.
+   */
+  const startAndPublishRef = useRef<
+    (
+      media: HTMLMediaElement,
+      track: Track,
+      expiresAt: number,
+      fresh: boolean,
+    ) => void
+  >(() => {});
 
   const setPlaying = useCallback((value: boolean) => {
     playingRef.current = value;
     setIsPlaying(value);
+  }, []);
+
+  /** Record what the user asked for, invalidating any in-flight load's start. */
+  const setIntent = useCallback((intent: PlaybackIntent) => {
+    if (intentRef.current === intent) return;
+    intentRef.current = intent;
+    intentSeqRef.current += 1;
+  }, []);
+
+  /** Give the next start a full repair budget again. */
+  const resetBudget = useCallback(() => {
+    budgetRef.current = freshRepairBudget();
+  }, []);
+
+  /** Publish a position and remember it as the position the user saw. */
+  const publishPosition = useCallback((value: number) => {
+    const position = Number.isFinite(value) && value > 0 ? value : 0;
+    lastPositionRef.current = position;
+    setPosition(position);
   }, []);
 
   const getAudio = useCallback((): HTMLAudioElement => {
@@ -334,8 +399,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const media = kind === "video" ? video : audio;
 
       const loadId = ++loadIdRef.current;
+      pendingLoadIdRef.current = loadId;
       const startAt =
         Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0;
+      // `autoplay` was asked for now; a pause that arrives before the source is
+      // ready must win over it, so the intent is captured and re-checked.
+      const intentSeq = intentSeqRef.current;
 
       // Stop whatever was loaded before, so a failed token request can never
       // leave the previous track playing behind a paused bar.
@@ -347,7 +416,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // the signed token can add an asset thumbnail a moment later.
       setArtworkUrl(track.cover_url ?? track.thumbnail_url ?? null);
       setDuration(track.duration_seconds ?? 0);
-      setPosition(startAt);
+      publishPosition(startAt);
       setPlaying(false);
       setMediaKind(kind);
 
@@ -363,6 +432,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           }
         };
         media.addEventListener("loadedmetadata", onMetadata);
+      };
+
+      /**
+       * Start the element that was just loaded.
+       *
+       * This is the one site that runs straight after `media.load()`, so it is
+       * also the one that must not read the reset `readyState` as a broken
+       * source: `startFreshPlayback` judges only what a load cannot fix.
+       */
+      const startIfStillWanted = (loaded: HTMLMediaElement) => {
+        if (!autoplay || intentRef.current !== "playing") return;
+        if (intentSeqRef.current !== intentSeq) return;
+        startAndPublishRef.current(
+          loaded,
+          track,
+          expiresAtRef.current,
+          true,
+        );
       };
 
       try {
@@ -383,7 +470,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           media.src = objectUrl;
           media.load();
           applyStartOffset();
-          if (autoplay) attemptPlay(media);
+          startIfStillWanted(media);
           return;
         }
 
@@ -403,8 +490,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         media.src = token.url;
         media.load();
         applyStartOffset();
-
-        if (autoplay) attemptPlay(media);
+        startIfStillWanted(media);
       } catch {
         if (loadId !== loadIdRef.current) return;
         // The signed URL could not be minted. Keep the track in the bar, but
@@ -414,10 +500,84 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         releaseBlobUrl();
         expiresAtRef.current = 0;
         setPlaying(false);
+      } finally {
+        // A newer load owns the flag from here on; only the latest call clears
+        // it, so a resume never starts on top of an in-flight load.
+        if (pendingLoadIdRef.current === loadId) pendingLoadIdRef.current = 0;
       }
     },
-    [getAudio, getVideo, releaseBlobUrl, resetMedia, setPlaying],
+    [
+      getAudio,
+      getVideo,
+      publishPosition,
+      releaseBlobUrl,
+      resetMedia,
+      setPlaying,
+    ],
   );
+
+  /**
+   * Ask an element to play and publish only what it can prove.
+   *
+   * `play()` resolving is not playback: with the screen locked it can resolve
+   * late, reject, or never settle while the element stays silent. So the
+   * outcome is verified against the element (`startPlayback` /
+   * `startFreshPlayback`), the UI and the OS are only told "playing" when audio
+   * is actually coming out, and any other outcome is repaired from a budget
+   * (`repairFor`) instead of being published as a running clock over silence.
+   *
+   * `fresh` selects the pre-check: `loadSource` calls this one line after
+   * `media.load()`, where `readyState` is `HAVE_NOTHING` by spec, so the
+   * readiness reason must not refuse it.
+   */
+  const startAndPublish = useCallback(
+    (media: HTMLMediaElement, track: Track, expiresAt: number, fresh: boolean) => {
+      const request = fresh ? startFreshPlayback : startPlayback;
+      void request(media, { expiresAt }).then((outcome) => {
+        // A later action (another load, a swap, a close) took over: its state
+        // wins, never this stale outcome.
+        if (mediaRef.current !== media) return;
+        if (currentRef.current?.id !== track.id) return;
+
+        if (outcome.status === "playing") {
+          resetBudget();
+          setPlaying(true);
+          return;
+        }
+
+        setPlaying(false);
+        const recovery = recoveryFor(
+          outcome,
+          budgetRef.current,
+          intentRef.current,
+        );
+        if (recovery === "none") return;
+        if (recovery === "give-up") {
+          // Out of recovery: stop asking. Pretending to keep trying would only
+          // loop, and the press that follows reloads at the remembered place.
+          setIntent("paused");
+          return;
+        }
+        if (recovery === "reload") {
+          budgetRef.current = {
+            repairs: budgetRef.current.repairs + 1,
+            reloads: budgetRef.current.reloads + 1,
+          };
+          void loadSource(track, true, lastPositionRef.current);
+          return;
+        }
+        // The same, already buffered element: press play again before paying
+        // for a fresh source.
+        budgetRef.current = {
+          repairs: budgetRef.current.repairs + 1,
+          reloads: budgetRef.current.reloads,
+        };
+        startAndPublishRef.current(media, track, expiresAt, false);
+      });
+    },
+    [loadSource, resetBudget, setIntent, setPlaying],
+  );
+  startAndPublishRef.current = startAndPublish;
 
   /**
    * Resolve the next track while the current one is still playing.
@@ -476,6 +636,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
    *
    * The prefetched element becomes the active one and the element that was
    * playing becomes the new spare. The caller has already moved the queue.
+   *
+   * Nothing is published as "playing" here: that is decided by what the
+   * incoming element actually does, because publishing it up front is what left
+   * the lock screen advancing a clock over silence.
    */
   const swapTrack = useCallback(
     (prefetch: PrefetchedNext, track: Track) => {
@@ -486,6 +650,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audioRef.current = incoming;
       mediaRef.current = incoming;
       if (outgoing && outgoing !== incoming) {
+        // `detach` is the single owner of silencing the outgoing element: it
+        // pauses it and drops its source before the incoming one is asked to
+        // sound, so a refused swap can never leave two sources running.
         detach(outgoing);
         spareAudioRef.current = outgoing;
       }
@@ -493,22 +660,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       releaseBlobUrl();
       if (prefetch.isBlob) blobUrlRef.current = prefetch.url;
       expiresAtRef.current = prefetch.expiresAt;
-      retryRef.current = 0;
+      resetBudget();
 
       currentRef.current = track;
       setCurrent(track);
       setArtworkUrl(prefetch.artworkUrl);
       setDuration(track.duration_seconds ?? 0);
-      setPosition(0);
+      publishPosition(0);
       setMediaKind("audio");
-      setPlaying(true);
-      // Autoplay policy can still refuse a fresh element; the load path is the
-      // safe fallback and is exactly what used to happen here.
-      attemptPlay(incoming, () => {
-        void loadSource(track, true);
-      });
+      // The previous track's audio is gone, so do not leave the lock screen
+      // extrapolating its clock over the new one; the start below republishes
+      // "playing" only if the incoming element is audible.
+      setPlaying(false);
+      setIntent("playing");
+
+      startAndPublishRef.current(
+        incoming,
+        track,
+        prefetch.expiresAt,
+        false,
+      );
     },
-    [loadSource, releaseBlobUrl, setPlaying],
+    [publishPosition, releaseBlobUrl, resetBudget, setIntent, setPlaying],
   );
 
   const seek = useCallback((seconds: number) => {
@@ -524,8 +697,43 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } catch {
       return;
     }
-    setPosition(next);
-  }, []);
+    publishPosition(next);
+  }, [publishPosition]);
+
+  /**
+   * Publish the current element's truth, and repair it when it cannot play.
+   *
+   * `togglePlay`, `playTrack` and the resume effect all go through here, so the
+   * three-way rule — reload at the remembered position, press play again on a
+   * loaded element, or publish what the element proves — lives in one tested
+   * place (`reconcilePlayback`) instead of two unchecked inline copies.
+   */
+  const reconcileNow = useCallback(
+    (intent: PlaybackIntent) => {
+      const track = currentRef.current;
+      if (!track) return;
+      const media = mediaRef.current;
+      const decision = reconcilePlayback({
+        element: media,
+        intent,
+        expiresAt: expiresAtRef.current,
+        position: lastPositionRef.current,
+      });
+
+      if (decision.repair === "reload") {
+        resetBudget();
+        void loadSource(track, intent === "playing", decision.position);
+        return;
+      }
+      if (decision.repair === "resume" && media) {
+        resetBudget();
+        startAndPublishRef.current(media, track, expiresAtRef.current, false);
+        return;
+      }
+      setPlaying(decision.playing);
+    },
+    [loadSource, resetBudget, setPlaying],
+  );
 
   const advance = useCallback(
     (autoplay: boolean) => {
@@ -538,17 +746,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const media = mediaRef.current;
         if (media) {
           media.pause();
-          setPosition(
+          publishPosition(
             Number.isFinite(media.duration) && media.duration > 0
               ? media.duration
               : currentRef.current?.duration_seconds ?? 0,
           );
         }
         setPlaying(false);
+        setIntent("paused");
         return;
       }
 
-      retryRef.current = 0;
+      resetBudget();
+      // The boundary carries the user's wish forward: an element that reached
+      // its end pauses itself first, and that is not a request for silence.
+      setIntent(autoplay ? "playing" : "paused");
       // The fast path: a source resolved while the previous track played, so a
       // locked screen never has to wait for a token request to keep going.
       if (autoplay && canSwap(prefetchRef.current, nextTarget)) {
@@ -567,6 +779,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       applyQueue,
       ensureOrder,
       loadSource,
+      publishPosition,
+      resetBudget,
+      setIntent,
       setPlaying,
       swapTrack,
       takePrefetch,
@@ -574,7 +789,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   const next = useCallback(() => {
-    advance(playingRef.current);
+    advance(intentRef.current === "playing");
   }, [advance]);
 
   const previous = useCallback(() => {
@@ -587,10 +802,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     const previousIndex = orderRef.current[position - 1];
-    retryRef.current = 0;
+    resetBudget();
     applyQueue(queueRef.current, previousIndex);
-    void loadSource(queueRef.current[previousIndex], playingRef.current);
-  }, [applyQueue, loadSource, orderPosition, seek]);
+    void loadSource(
+      queueRef.current[previousIndex],
+      intentRef.current === "playing",
+    );
+  }, [applyQueue, loadSource, orderPosition, resetBudget, seek]);
 
   const setShuffleMode = useCallback(
     (next: boolean) => {
@@ -608,21 +826,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [buildOrder, clearPrefetch],
   );
 
+  /**
+   * Play or pause the current track.
+   *
+   * Pressing play on a player that has no usable element loads the track
+   * instead of doing nothing: a dead play button used to be recoverable only by
+   * stopping first, which is exactly what the reported bug left behind.
+   */
   const togglePlay = useCallback(() => {
-    const media = mediaRef.current;
     const track = currentRef.current;
-    if (!media || !track) return;
-    if (!media.paused) {
+    if (!track) return;
+    const media = mediaRef.current;
+    if (media && !media.paused) {
+      setIntent("paused");
       media.pause();
       return;
     }
-    if (!media.src || isExpired(expiresAtRef.current)) {
-      void loadSource(track, true, media.ended ? 0 : media.currentTime || 0);
-      return;
-    }
-    if (media.ended) seek(0);
-    attemptPlay(media);
-  }, [loadSource, seek]);
+    setIntent("playing");
+    // An element that played to its end restarts from the top rather than
+    // resuming at the position it stopped at.
+    if (media?.ended) seek(0);
+    reconcileNow("playing");
+  }, [reconcileNow, seek, setIntent]);
 
   const playTrack = useCallback(
     (track: Track, nextQueue?: Track[]) => {
@@ -646,33 +871,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // Choosing the active track toggles it instead of restarting playback.
       if (currentRef.current?.id === track.id) {
         const media = mediaRef.current;
-        if (!media) {
-          retryRef.current = 0;
-          void loadSource(track, true, 0);
-          return;
-        }
-        if (!media.paused) {
+        if (media && !media.paused) {
+          setIntent("paused");
           media.pause();
           return;
         }
-        retryRef.current = 0;
-        if (!media.src || isExpired(expiresAtRef.current)) {
-          void loadSource(
-            track,
-            true,
-            media.ended ? 0 : media.currentTime || 0,
-          );
-          return;
-        }
-        if (media.ended) seek(0);
-        attemptPlay(media);
+        setIntent("playing");
+        if (media?.ended) seek(0);
+        reconcileNow("playing");
         return;
       }
 
-      retryRef.current = 0;
+      resetBudget();
+      setIntent("playing");
       void loadSource(track, true, 0);
     },
-    [applyQueue, loadSource, seek],
+    [applyQueue, loadSource, reconcileNow, resetBudget, seek, setIntent],
   );
 
   const setVolume = useCallback((value: number) => {
@@ -712,18 +926,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const close = useCallback(() => {
     loadIdRef.current += 1;
+    // Cancels any load in flight, so its `finally` never clears the id that is
+    // no longer current.
+    pendingLoadIdRef.current = 0;
     clearPrefetch();
     resetMedia();
     currentRef.current = null;
-    retryRef.current = 0;
+    resetBudget();
+    setIntent("paused");
     setCurrent(null);
     setArtworkUrl(null);
     setMediaKind(null);
     applyQueue([], 0);
     setPlaying(false);
-    setPosition(0);
+    publishPosition(0);
     setDuration(0);
-  }, [applyQueue, clearPrefetch, resetMedia, setPlaying]);
+  }, [
+    applyQueue,
+    clearPrefetch,
+    publishPosition,
+    resetBudget,
+    resetMedia,
+    setIntent,
+    setPlaying,
+  ]);
 
   /** Retry once after a media error, refreshing the signed URL. */
   const handleError = useCallback(() => {
@@ -731,19 +957,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const media = mediaRef.current;
     if (!track || !media) return;
 
-    const shouldResume = playingRef.current;
+    const shouldResume = intentRef.current === "playing";
     setPlaying(false);
-    if (retryRef.current >= 1) return;
-    retryRef.current += 1;
-    void loadSource(track, shouldResume, media.currentTime || 0);
+    // The same budget the start path uses: one fresh source per failure, so a
+    // broken URL can never reload itself in a loop.
+    if (budgetRef.current.reloads >= MAX_RELOADS) return;
+    budgetRef.current = {
+      repairs: budgetRef.current.repairs + 1,
+      reloads: budgetRef.current.reloads + 1,
+    };
+    // The remembered position, not the element's: a source that errored often
+    // has no usable `currentTime` left, and restarting at 0 loses the place.
+    void loadSource(track, shouldResume, lastPositionRef.current);
   }, [loadSource, setPlaying]);
 
   // Keep the event handlers current without re-creating the media elements.
   endedRef.current = () => advance(true);
   errorRef.current = handleError;
-  canPlayRef.current = () => {
-    retryRef.current = 0;
-  };
   prefetchNextRef.current = prefetchNext;
 
   // Publish the track and the position so the OS keeps the page alive and shows
@@ -772,6 +1002,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [next, previous, seek, togglePlay],
   );
 
+  /**
+   * Repair the player when the page comes back from a frozen screen.
+   *
+   * A locked phone suspends the page, and the media element can return with no
+   * source, an errored source, or a signed URL whose token expired while the
+   * page was asleep. Nothing else in the app notices, so this re-checks the
+   * element that is supposed to be audible and either leaves a healthy one
+   * alone, presses play again on a loaded-but-paused one, or reloads the
+   * current track afresh at the last position the user saw.
+   */
+  useEffect(() => {
+    const resume = () => {
+      // A load in flight is already doing exactly this, with a newer source.
+      if (pendingLoadIdRef.current !== 0) return;
+      // The user's wish, not the published state: a failed start publishes
+      // "paused" without the user having asked for silence, and a page that
+      // wakes up must finish the job it started.
+      reconcileNow(intentRef.current);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") resume();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, [reconcileNow]);
+
   useEffect(() => {
     const audio = getAudio();
     const video = getVideo();
@@ -785,7 +1047,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const media = event.currentTarget;
       if (media !== mediaRef.current) return;
       const element = media as HTMLMediaElement;
-      setPosition(element.currentTime || 0);
+      publishPosition(element.currentTime || 0);
       if (shouldPrefetch(element.duration - element.currentTime)) {
         prefetchNextRef.current();
       }
@@ -801,10 +1063,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     const onPlay = (event: Event) => {
       if (event.currentTarget !== mediaRef.current) return;
-      setPlaying(true);
+      // `play` fires when `paused` flips, not when audio flows — the reported
+      // bug is exactly that publication reaching the lock screen. Publish only
+      // what the element can prove; `startAndPublish` reports the rest when the
+      // request settles.
+      setPlaying(isProducingAudio(event.currentTarget as HTMLMediaElement));
     };
     const onPause = (event: Event) => {
       if (event.currentTarget !== mediaRef.current) return;
+      const media = event.currentTarget as HTMLMediaElement;
+      // An element that reached its end pauses itself: that is the track
+      // boundary the queue has to cross, not a request to stop.
+      if (!media.ended) setIntent("paused");
       setPlaying(false);
     };
     const onEnded = (event: Event) => {
@@ -814,10 +1084,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const onError = (event: Event) => {
       if (event.currentTarget !== mediaRef.current) return;
       errorRef.current();
-    };
-    const onCanPlay = (event: Event) => {
-      if (event.currentTarget !== mediaRef.current) return;
-      canPlayRef.current();
     };
 
     const elements = [audio, video, spare];
@@ -829,7 +1095,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       element.addEventListener("pause", onPause);
       element.addEventListener("ended", onEnded);
       element.addEventListener("error", onError);
-      element.addEventListener("canplay", onCanPlay);
     }
 
     return () => {
@@ -841,7 +1106,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         element.removeEventListener("pause", onPause);
         element.removeEventListener("ended", onEnded);
         element.removeEventListener("error", onError);
-        element.removeEventListener("canplay", onCanPlay);
         element.pause();
         element.removeAttribute("src");
         element.load();
@@ -859,6 +1123,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     getAudio,
     getSpareAudio,
     getVideo,
+    publishPosition,
     releaseBlobUrl,
     setPlaying,
   ]);
