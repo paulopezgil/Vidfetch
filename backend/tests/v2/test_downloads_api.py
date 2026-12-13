@@ -300,6 +300,40 @@ def test_create_playlist_download_queues_a_playlist_job(tmp_path):
     assert insert_args[5] == "720p"
 
 
+def test_direct_song_hash_matches_the_playlist_item_hash(tmp_path):
+    """#32: a song is one cached asset, alone or inside a playlist.
+
+    A direct job hashes the request (``payload.format``/``embed_subs``); the
+    playlist worker re-derives each item's hash from the stored
+    ``format_selector`` (``worker._process_playlist``). If the two keys differ,
+    the same song is downloaded again and appears twice in the library.
+    """
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    inserted = job_row(user_id=profile["id"], status="queued")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, inserted)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            "/api/downloads",
+            json={
+                "url": "https://example.test/v",
+                "format": "mp3",
+                "embed_subs": True,
+            },
+            headers=_headers(profile),
+        )
+
+    assert response.status_code == 200
+    insert_args = db.calls[1][2]
+    stored_hash, selector = insert_args[4], insert_args[5]
+    worker_fmt, worker_subs = ytdlp_service.parse_intent(selector)
+    assert stored_hash == options_hash(
+        worker_fmt, worker_subs, {"kind": "video"}
+    )
+
+
 def test_create_download_rejects_playlist_id_for_every_kind(tmp_path):
     settings = make_settings(tmp_path)
     profile = _approved()
