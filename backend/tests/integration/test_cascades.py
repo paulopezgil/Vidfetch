@@ -64,13 +64,17 @@ def test_deleting_a_profile_cascades_owned_rows_but_keeps_shared_media(
                 owner["id"],
             )
             track = await db.fetchrow(
-                f"select id from {db.schema_sql}.user_tracks where user_id = $1",
+                f"select id, asset_id from {db.schema_sql}.user_tracks "
+                "where user_id = $1",
                 owner["id"],
             )
+            # Playlist items reference the asset, not the owner's library row.
             await db.execute(
                 f"insert into {db.schema_sql}.user_playlist_tracks "
-                "(playlist_id, user_track_id, position) values ($1, $2, 0)",
+                "(playlist_id, asset_id, user_track_id, position) "
+                "values ($1, $2, $3, 0)",
                 curated["id"],
+                track["asset_id"],
                 track["id"],
             )
             await db.execute(

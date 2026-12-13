@@ -609,6 +609,9 @@ export const eu = {
   "userPlaylist.orderFailed": "Ezin izan da zerrendaren ordena gorde",
   "userPlaylist.options": "Zerrendaren aukerak",
   "userPlaylist.delete": "Ezabatu zerrenda",
+"userPlaylist.removeFromMine": "Kendu nire zerrendetatik",
+"userPlaylist.confirmRemoveTitle": "Zerrenda hau kendu nahi duzu?",
+"userPlaylist.confirmRemoveBody": "Zure zerrendetatik soilik desagertuko da; besteek mantendu egingo dute.",
   "userPlaylist.emptyTitle": "Zerrenda hau hutsik dago",
   "userPlaylist.emptyOwnerBody":
     "Gehitu abestiak zure liburutegitik ordenan entzuten hasteko.",

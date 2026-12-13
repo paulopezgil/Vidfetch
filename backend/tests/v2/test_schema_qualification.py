@@ -280,29 +280,30 @@ def test_curated_playlist_queries_use_configured_schema():
     page_query = db.calls[1][1]
     assert 'from "vidfetch".user_playlists p' in page_query
     assert 'from "vidfetch".user_playlist_tracks t' in page_query
-    assert 'join "vidfetch".media_assets a on a.id = ut.asset_id' in page_query
-    assert 'from "vidfetch".download_jobs j' in page_query
+    assert 'join "vidfetch".media_assets a on a.id = t.asset_id' in page_query
+    assert 'from "vidfetch".download_jobs j' not in page_query
 
 
 def test_curated_playlist_detail_uses_configured_schema():
     owner = uuid4()
     playlist = user_playlist_row(user_id=owner)
     track = track_row()
+    item = {**track, "job_id": None}
     db = _vidfetch_db()
-    db.queue_fetchrow(playlist)
-    db.queue_fetch([{"user_track_id": track["id"]}])
-    db.queue_fetch([track])
+    db.queue_fetchrow({**playlist, "owner_email": "", "is_owner": True})
+    db.queue_fetch([item])
 
     result = run(
-        user_playlists.get_playlist_with_tracks(db, playlist["id"], owner)
+        user_playlists.get_accessible_playlist_with_tracks(
+            db, playlist["id"], owner
+        )
     )
 
     assert result is not None
     _assert_qualified(db)
     assert 'from "vidfetch".user_playlists p' in db.calls[0][1]
     assert 'from "vidfetch".user_playlist_tracks t' in db.calls[1][1]
-    assert 'from "vidfetch".user_tracks ut' in db.calls[2][1]
-    assert 'from "vidfetch".download_jobs j' in db.calls[2][1]
+    assert 'join "vidfetch".media_assets a on a.id = t.asset_id' in db.calls[1][1]
 
 
 def test_curated_playlist_writes_use_configured_schema():
@@ -328,6 +329,7 @@ def test_curated_playlist_writes_use_configured_schema():
     _assert_qualified(db)
     assert 'update "vidfetch".user_playlists p' in db.calls[0][1]
     assert 'from "vidfetch".user_playlist_tracks t' in db.calls[0][1]
+    assert 'join "vidfetch".media_assets a on a.id = t.asset_id' in db.calls[0][1]
 
     db = _vidfetch_db()
     db.queue_fetchrow({"id": playlist["id"]})
@@ -344,8 +346,15 @@ def test_curated_playlist_mutations_use_configured_schema():
     track = track_row()
 
     db = _vidfetch_db()
-    db.queue_fetchrow({"id": playlist["id"]})
-    db.queue_fetchrow({"id": track["id"]})
+    db.queue_fetchrow({"user_id": owner, "is_owner": True})
+    db.queue_fetchrow(
+        {
+            "asset_id": track["asset_id"],
+            "custom_title": "",
+            "custom_artist": "",
+            "custom_album": "",
+        }
+    )
     run(
         user_playlists.add_track(
             db, playlist["id"], owner, track["id"]
@@ -353,15 +362,17 @@ def test_curated_playlist_mutations_use_configured_schema():
     )
     _assert_qualified(db)
     assert 'from "vidfetch".user_playlists p' in db.calls[0][1]
+    assert 'from "vidfetch".user_playlist_shares s' in db.calls[0][1]
     assert 'from "vidfetch".user_tracks ut' in db.calls[1][1]
     assert 'insert into "vidfetch".user_playlist_tracks' in db.calls[2][1]
 
+    item_id = uuid4()
     db = _vidfetch_db()
-    db.queue_fetchrow({"id": playlist["id"]})
-    db.queue_fetchrow({"position": 0})
+    db.queue_fetchrow({"user_id": owner, "is_owner": True})
+    db.queue_fetchrow({"id": item_id})
     assert run(
         user_playlists.remove_track(
-            db, playlist["id"], owner, track["id"]
+            db, playlist["id"], owner, item_id
         )
     ) is True
     _assert_qualified(db)
@@ -369,11 +380,11 @@ def test_curated_playlist_mutations_use_configured_schema():
     assert 'update "vidfetch".user_playlist_tracks t' in db.calls[2][1]
 
     db = _vidfetch_db()
-    db.queue_fetchrow({"id": playlist["id"]})
-    db.queue_fetch([{"user_track_id": track["id"]}])
+    db.queue_fetchrow({"user_id": owner, "is_owner": True})
+    db.queue_fetch([{"id": item_id}])
     run(
         user_playlists.reorder_tracks(
-            db, playlist["id"], owner, [track["id"]]
+            db, playlist["id"], owner, [item_id]
         )
     )
     _assert_qualified(db)
@@ -459,7 +470,7 @@ def test_curated_playlist_read_helpers_use_configured_schema():
     assert 'from "vidfetch".user_playlists p' in db.calls[0][1]
 
     db = _vidfetch_db()
-    db.queue_fetch([{"user_track_id": uuid4()}])
-    run(user_playlists.list_track_ids(db, playlist["id"]))
+    db.queue_fetch([{"id": uuid4()}])
+    run(user_playlists.list_item_ids(db, playlist["id"]))
     _assert_qualified(db)
     assert 'from "vidfetch".user_playlist_tracks t' in db.calls[0][1]

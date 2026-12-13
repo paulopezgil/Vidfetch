@@ -276,14 +276,14 @@ export default function Library({
               >
                 {group.items.map((item) => (
                   <FileRow
-                    key={item.job_id}
+                    key={item.job_id ?? item.id}
                     item={item}
                     queue={group.items}
                     onEdit={() => setEditing(item)}
                     onAddToPlaylist={() => setAddTarget(item)}
                     onDelete={() =>
                       setPendingDelete({
-                        id: item.job_id,
+                        id: item.job_id ?? item.id,
                         label: item.title,
                       })
                     }

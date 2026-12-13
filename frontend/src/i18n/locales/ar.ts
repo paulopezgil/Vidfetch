@@ -592,6 +592,9 @@ export const ar = {
   "userPlaylist.orderFailed": "تعذّر حفظ ترتيب القائمة",
   "userPlaylist.options": "خيارات القائمة",
   "userPlaylist.delete": "حذف القائمة",
+"userPlaylist.removeFromMine": "إزالة من قوائمي",
+"userPlaylist.confirmRemoveTitle": "هل تريد إزالة هذه القائمة؟",
+"userPlaylist.confirmRemoveBody": "ستختفي من قوائمك فقط، بينما يحتفظ بها الآخرون.",
   "userPlaylist.emptyTitle": "هذه القائمة فارغة",
   "userPlaylist.emptyOwnerBody":
     "أضف أغانٍ من مكتبتك لبدء الاستماع إليها بالترتيب.",
