@@ -4,6 +4,30 @@ All notable changes to Vidfetch are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); releases follow
 Semantic Versioning and are cut from `main`.
 
+## [Unreleased]
+
+### Changed
+
+- **Downloads open on the music profile.** The format menu starts on
+  **Música (MP3 320)** for every source, not only for audio-only ones, because
+  most downloads are songs; the three video levels stay one click away in the
+  menu. A source that reports no video height still cannot choose a video level
+  at all. In v2.7.0 the menu opened on **Normal** (up to 720p).
+- **The URL field empties when a download starts.** The Inici page returns to
+  its "paste a URL" state once the server accepts the download instead of
+  keeping the URL that is already running.
+
+### Fixed
+
+- **Playlist job cards name what the profile produces.** An MP3 playlist
+  download reads "Cançó 3 de 12" instead of "Vídeo 3 de 12", and its item
+  progress bar is named after the song too.
+- **Recently finished downloads are the ones that finished last.** The list is
+  ordered by completion time, newest first, instead of relying on the order the
+  API returns; a long playlist no longer pushes newer downloads out of it.
+- Per-song child jobs of a playlist download no longer appear as their own
+  failed or finished rows in the Downloads tab.
+
 ## [v2.7.0] — 2026-12-01
 
 ### Added
