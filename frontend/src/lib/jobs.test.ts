@@ -149,10 +149,33 @@ describe("downloadListSections", () => {
 
   it("lists at most three recently finished downloads", () => {
     const { recent } = downloadListSections(
-      ["a", "b", "c", "d"].map((id) => finished(id, "ready", 1)),
+      [
+        finished("a", "ready", 5),
+        finished("b", "ready", 1),
+        finished("c", "ready", 4),
+        finished("d", "ready", 2),
+      ],
       NOW,
     );
 
-    expect(recent.map((job) => job.id)).toEqual(["a", "b", "c"]);
+    expect(recent.map((job) => job.id)).toEqual(["b", "d", "c"]);
+  });
+
+  it("orders the recent list by when each download finished", () => {
+    // The API returns jobs by `created_at`, so an old job that finished last
+    // arrives first. "Recently finished" must read by the finished stamp, not
+    // by the order the API happened to use.
+    const { recent } = downloadListSections(
+      [
+        finished("finished-first", "ready", 8),
+        finished("finished-last", "ready", 1),
+      ],
+      NOW,
+    );
+
+    expect(recent.map((job) => job.id)).toEqual([
+      "finished-last",
+      "finished-first",
+    ]);
   });
 });
