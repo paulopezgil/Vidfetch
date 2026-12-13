@@ -8,10 +8,33 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { MediaToken, Track } from "../types/v2";
+import type { Track } from "../types/v2";
 import { getMediaToken } from "../lib/api";
 import { mediaTypeFor } from "../lib/trackDisplay";
 import { getOfflineMediaBlob } from "../offline/media";
+import {
+  canSwap,
+  isExpired,
+  nextIndex,
+  resolveSource,
+  shouldPrefetch,
+  tokenExpiry,
+  type ResolvedSource,
+} from "./lookahead";
+import { bindMediaSessionActions, syncMediaSession } from "./mediaSession";
+
+/**
+ * Next track resolved ahead of time, already assigned to an idle audio element.
+ *
+ * Swapping it in at the track boundary asks the browser for no request and no
+ * `await`, which is the whole point: a locked phone may never run the page long
+ * enough to mint a fresh signed URL.
+ */
+interface PrefetchedNext extends ResolvedSource {
+  index: number;
+  track: Track;
+  element: HTMLAudioElement;
+}
 
 /** Media surface the current track needs: a detached audio or video element. */
 export type MediaKind = "audio" | "video";
@@ -75,30 +98,26 @@ function mediaKindFor(track: Track): MediaKind {
   return mediaTypeFor(track) === "audio" ? "audio" : "video";
 }
 
-/** Token lifetime in epoch milliseconds, tolerant of a malformed payload. */
-function tokenExpiry(token: MediaToken): number {
-  const parsed = Date.parse(token.expires_at);
-  if (Number.isFinite(parsed)) return parsed;
-  const seconds = Number(token.expires_in);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Date.now() + seconds * 1000;
-  }
-  return Date.now() + 60_000;
-}
-
-/** Refresh a token slightly before the server-side expiry. */
-function isExpired(expiresAt: number): boolean {
-  return expiresAt === 0 || Date.now() >= expiresAt - 5_000;
-}
-
-/** `media.play()` rejects on autoplay policy or a replaced source. */
-function attemptPlay(media: HTMLMediaElement): void {
+/**
+ * `media.play()` rejects on autoplay policy or a replaced source.
+ *
+ * `onRejected` lets a caller that started playback optimistically (the prefetch
+ * swap) fall back to the regular, asynchronous load path.
+ */
+function attemptPlay(media: HTMLMediaElement, onRejected?: () => void): void {
   const result = media.play();
   if (result && typeof result.catch === "function") {
     result.catch(() => {
-      // The bar simply stays paused; the user can retry.
+      onRejected?.();
     });
   }
+}
+
+/** Stop one element and drop its source, leaving every other element alone. */
+function detach(element: HTMLMediaElement): void {
+  element.pause();
+  element.removeAttribute("src");
+  element.load();
 }
 
 /**
@@ -130,6 +149,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  /**
+   * Idle second audio element. It holds the lookahead source so the track
+   * boundary becomes an element swap instead of a network round trip.
+   */
+  const spareAudioRef = useRef<HTMLAudioElement | null>(null);
   /** Element currently carrying the source; events from the other are ignored. */
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const currentRef = useRef<Track | null>(null);
@@ -147,12 +171,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const expiresAtRef = useRef(0);
   const loadIdRef = useRef(0);
   const retryRef = useRef(0);
+  /** Lookahead source for the next track, or `null` when none is ready. */
+  const prefetchRef = useRef<PrefetchedNext | null>(null);
+  /** Generation counter for lookahead resolutions; stale ones are dropped. */
+  const prefetchIdRef = useRef(0);
   /** Object URL of the current local copy, revoked on every source change. */
   const blobUrlRef = useRef<string | null>(null);
 
   const endedRef = useRef<() => void>(() => {});
   const errorRef = useRef<() => void>(() => {});
   const canPlayRef = useRef<() => void>(() => {});
+  const prefetchNextRef = useRef<() => void>(() => {});
 
   const setPlaying = useCallback((value: boolean) => {
     playingRef.current = value;
@@ -177,6 +206,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     video.volume = volumeRef.current;
     videoRef.current = video;
     return video;
+  }, []);
+
+  const getSpareAudio = useCallback((): HTMLAudioElement => {
+    if (spareAudioRef.current) return spareAudioRef.current;
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.volume = volumeRef.current;
+    spareAudioRef.current = audio;
+    return audio;
+  }, []);
+
+  /**
+   * Drop the lookahead source: its element, its blob URL and its generation.
+   *
+   * Called on every change of the play order, because a prefetched track is only
+   * valid for the item that follows at the moment it was resolved.
+   */
+  const clearPrefetch = useCallback(() => {
+    prefetchIdRef.current += 1;
+    const prefetch = prefetchRef.current;
+    prefetchRef.current = null;
+    if (!prefetch) return;
+    if (prefetch.element !== mediaRef.current) detach(prefetch.element);
+    if (prefetch.isBlob) URL.revokeObjectURL(prefetch.url);
+  }, []);
+
+  /** Take the lookahead source out of the ref without destroying it. */
+  const takePrefetch = useCallback((): PrefetchedNext | null => {
+    prefetchIdRef.current += 1;
+    const prefetch = prefetchRef.current;
+    prefetchRef.current = null;
+    return prefetch;
   }, []);
 
   /**
@@ -212,24 +273,34 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           shuffleRef.current,
         );
       }
+      // A prefetch is only valid for the item that followed when it was
+      // resolved, so any queue move drops it.
+      clearPrefetch();
       setQueue(nextQueue);
       setIndex(nextIndex);
     },
-    [buildOrder],
+    [buildOrder, clearPrefetch],
   );
 
-  /** Position of the current track inside the play order, or -1 when absent. */
-  const orderPosition = useCallback((): number => {
-    const order = orderRef.current;
-    if (order.length !== queueRef.current.length) {
+  /**
+   * Play order to walk, rebuilt first when a queue change skipped the rebuild.
+   * The lookahead walks the same array, so it can never disagree with `advance`.
+   */
+  const ensureOrder = useCallback((): number[] => {
+    if (orderRef.current.length !== queueRef.current.length) {
       orderRef.current = buildOrder(
         queueRef.current.length,
         indexRef.current,
         shuffleRef.current,
       );
     }
-    return orderRef.current.indexOf(indexRef.current);
+    return orderRef.current;
   }, [buildOrder]);
+
+  /** Position of the current track inside the play order, or -1 when absent. */
+  const orderPosition = useCallback((): number => {
+    return ensureOrder().indexOf(indexRef.current);
+  }, [ensureOrder]);
 
   /** Revoke the object URL of the previous local copy, if any. */
   const releaseBlobUrl = useCallback(() => {
@@ -238,17 +309,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     blobUrlRef.current = null;
   }, []);
 
-  /** Stop both elements and drop the active source before loading a new one. */
+  /**
+   * Drop the active source before loading a new one.
+   *
+   * Only the active element and the video element are reset: the idle second
+   * audio element may hold the resolved lookahead, which must survive.
+   */
   const resetMedia = useCallback(() => {
+    const active = mediaRef.current;
     mediaRef.current = null;
-    const audio = audioRef.current;
+    if (active) detach(active);
     const video = videoRef.current;
-    audio?.pause();
-    video?.pause();
-    audio?.removeAttribute("src");
-    video?.removeAttribute("src");
-    audio?.load();
-    video?.load();
+    if (video && video !== active) detach(video);
     releaseBlobUrl();
     expiresAtRef.current = 0;
   }, [releaseBlobUrl]);
@@ -347,6 +419,98 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [getAudio, getVideo, releaseBlobUrl, resetMedia, setPlaying],
   );
 
+  /**
+   * Resolve the next track while the current one is still playing.
+   *
+   * Only audio is prefetched into the idle element, and only while an audio
+   * element is active: a second buffering video is not worth the memory. Every
+   * early return keeps the regular `loadSource` path in charge. Idempotent per
+   * index, so the `timeupdate` handler can call it freely.
+   */
+  const prefetchNext = useCallback(() => {
+    const active = mediaRef.current;
+    if (!active || active === videoRef.current) return;
+
+    const targetIndex = nextIndex(ensureOrder(), indexRef.current);
+    if (targetIndex === null) return;
+    const track = queueRef.current[targetIndex];
+    if (!track || mediaKindFor(track) !== "audio") return;
+
+    const existing = prefetchRef.current;
+    if (
+      existing?.index === targetIndex &&
+      !isExpired(existing.expiresAt)
+    ) {
+      return;
+    }
+
+    const element = getSpareAudio();
+    // Dropping the previous lookahead also bumps the generation, so a slower
+    // resolution started earlier can never overwrite this one.
+    clearPrefetch();
+    const generation = prefetchIdRef.current;
+
+    void resolveSource(track, { getOfflineMediaBlob, getMediaToken })
+      .then((source) => {
+        if (generation !== prefetchIdRef.current) {
+          // A later queue change or a newer lookahead superseded this one.
+          if (source.isBlob) URL.revokeObjectURL(source.url);
+          return;
+        }
+        element.src = source.url;
+        element.load();
+        prefetchRef.current = {
+          ...source,
+          index: targetIndex,
+          track,
+          element,
+        };
+      })
+      .catch(() => {
+        // A failed prefetch just means the slow path runs at the boundary.
+      });
+  }, [clearPrefetch, ensureOrder, getSpareAudio]);
+
+  /**
+   * Continue into `prefetch` synchronously: no request, no `await`.
+   *
+   * The prefetched element becomes the active one and the element that was
+   * playing becomes the new spare. The caller has already moved the queue.
+   */
+  const swapTrack = useCallback(
+    (prefetch: PrefetchedNext, track: Track) => {
+      const incoming = prefetch.element;
+      const outgoing = mediaRef.current;
+      // Re-point the active element first, so the pause/emptied events that
+      // detaching the old one emits are already filtered out as inactive.
+      audioRef.current = incoming;
+      mediaRef.current = incoming;
+      if (outgoing && outgoing !== incoming) {
+        detach(outgoing);
+        spareAudioRef.current = outgoing;
+      }
+
+      releaseBlobUrl();
+      if (prefetch.isBlob) blobUrlRef.current = prefetch.url;
+      expiresAtRef.current = prefetch.expiresAt;
+      retryRef.current = 0;
+
+      currentRef.current = track;
+      setCurrent(track);
+      setArtworkUrl(prefetch.artworkUrl);
+      setDuration(track.duration_seconds ?? 0);
+      setPosition(0);
+      setMediaKind("audio");
+      setPlaying(true);
+      // Autoplay policy can still refuse a fresh element; the load path is the
+      // safe fallback and is exactly what used to happen here.
+      attemptPlay(incoming, () => {
+        void loadSource(track, true);
+      });
+    },
+    [loadSource, releaseBlobUrl, setPlaying],
+  );
+
   const seek = useCallback((seconds: number) => {
     const media = mediaRef.current;
     if (!media) return;
@@ -368,14 +532,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const currentQueue = queueRef.current;
       if (currentQueue.length === 0) return;
 
-      const nextIndex = (() => {
-        const position = orderPosition();
-        if (position < 0) return -1;
-        return position + 1 < orderRef.current.length
-          ? orderRef.current[position + 1]
-          : -1;
-      })();
-      if (nextIndex < 0) {
+      const nextTarget = nextIndex(ensureOrder(), indexRef.current);
+      if (nextTarget === null) {
         // End of the queue: stop on the last item instead of looping.
         const media = mediaRef.current;
         if (media) {
@@ -391,10 +549,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       retryRef.current = 0;
-      applyQueue(currentQueue, nextIndex);
-      void loadSource(currentQueue[nextIndex], autoplay);
+      // The fast path: a source resolved while the previous track played, so a
+      // locked screen never has to wait for a token request to keep going.
+      if (autoplay && canSwap(prefetchRef.current, nextTarget)) {
+        const prefetched = takePrefetch();
+        if (prefetched) {
+          applyQueue(currentQueue, nextTarget);
+          swapTrack(prefetched, currentQueue[nextTarget]);
+          return;
+        }
+      }
+
+      applyQueue(currentQueue, nextTarget);
+      void loadSource(currentQueue[nextTarget], autoplay);
     },
-    [applyQueue, loadSource, orderPosition, setPlaying],
+    [
+      applyQueue,
+      ensureOrder,
+      loadSource,
+      setPlaying,
+      swapTrack,
+      takePrefetch,
+    ],
   );
 
   const next = useCallback(() => {
@@ -427,8 +603,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         indexRef.current,
         next,
       );
+      clearPrefetch();
     },
-    [buildOrder],
+    [buildOrder, clearPrefetch],
   );
 
   const togglePlay = useCallback(() => {
@@ -504,6 +681,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setVolumeState(nextVolume);
     if (audioRef.current) audioRef.current.volume = nextVolume;
     if (videoRef.current) videoRef.current.volume = nextVolume;
+    if (spareAudioRef.current) spareAudioRef.current.volume = nextVolume;
   }, []);
 
   /**
@@ -534,6 +712,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const close = useCallback(() => {
     loadIdRef.current += 1;
+    clearPrefetch();
     resetMedia();
     currentRef.current = null;
     retryRef.current = 0;
@@ -544,7 +723,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPlaying(false);
     setPosition(0);
     setDuration(0);
-  }, [applyQueue, resetMedia, setPlaying]);
+  }, [applyQueue, clearPrefetch, resetMedia, setPlaying]);
 
   /** Retry once after a media error, refreshing the signed URL. */
   const handleError = useCallback(() => {
@@ -565,17 +744,51 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   canPlayRef.current = () => {
     retryRef.current = 0;
   };
+  prefetchNextRef.current = prefetchNext;
+
+  // Publish the track and the position so the OS keeps the page alive and shows
+  // lock-screen controls. The position tick also keeps `seekto` accurate.
+  useEffect(() => {
+    syncMediaSession({
+      track: current,
+      artworkUrl,
+      playing: isPlaying,
+      position,
+      duration,
+    });
+  }, [artworkUrl, current, duration, isPlaying, position]);
+
+  useEffect(
+    () =>
+      bindMediaSessionActions({
+        play: togglePlay,
+        pause: () => {
+          mediaRef.current?.pause();
+        },
+        previous,
+        next,
+        seek,
+      }),
+    [next, previous, seek, togglePlay],
+  );
 
   useEffect(() => {
     const audio = getAudio();
     const video = getVideo();
+    const spare = getSpareAudio();
     audio.volume = volumeRef.current;
     video.volume = volumeRef.current;
+    spare.volume = volumeRef.current;
     setVideoElement(video);
 
     const onTimeUpdate = (event: Event) => {
-      if (event.currentTarget !== mediaRef.current) return;
-      setPosition((event.currentTarget as HTMLMediaElement).currentTime || 0);
+      const media = event.currentTarget;
+      if (media !== mediaRef.current) return;
+      const element = media as HTMLMediaElement;
+      setPosition(element.currentTime || 0);
+      if (shouldPrefetch(element.duration - element.currentTime)) {
+        prefetchNextRef.current();
+      }
     };
     const onDurationChange = (event: Event) => {
       if (event.currentTarget !== mediaRef.current) return;
@@ -607,7 +820,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       canPlayRef.current();
     };
 
-    const elements = [audio, video];
+    const elements = [audio, video, spare];
     for (const element of elements) {
       element.addEventListener("timeupdate", onTimeUpdate);
       element.addEventListener("loadedmetadata", onDurationChange);
@@ -636,10 +849,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       mediaRef.current = null;
       audioRef.current = null;
       videoRef.current = null;
+      spareAudioRef.current = null;
+      clearPrefetch();
       releaseBlobUrl();
       loadIdRef.current += 1;
     };
-  }, [getAudio, getVideo, releaseBlobUrl, setPlaying]);
+  }, [
+    clearPrefetch,
+    getAudio,
+    getSpareAudio,
+    getVideo,
+    releaseBlobUrl,
+    setPlaying,
+  ]);
 
   const value = useMemo<PlayerContextValue>(
     () => ({

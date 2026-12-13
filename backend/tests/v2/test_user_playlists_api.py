@@ -31,6 +31,29 @@ def _headers(profile):
     return auth_headers(make_token(profile["id"]))
 
 
+def _item_row(item_id, *, title="Song", asset_id=None, thumbnail_path=None):
+    """A playlist item as the API projects it: asset-backed, no job, no cover."""
+    return {
+        "id": item_id,
+        "asset_id": asset_id or uuid4(),
+        "job_id": None,
+        "canonical_id": "youtube:abc",
+        "title": title,
+        "artist": "",
+        "album": "",
+        "cover_path": None,
+        "thumbnail_path": thumbnail_path,
+        "duration_seconds": 10,
+        "file_size_bytes": 100,
+        "output_ext": "m4a",
+        "format_selector": "",
+        "playlist_id": None,
+        "status": "ready",
+        "downloaded_at": NOW,
+        "updated_at": NOW,
+    }
+
+
 def test_list_user_playlists_returns_the_callers_page(tmp_path):
     settings = make_settings(tmp_path)
     profile = _approved()
@@ -72,8 +95,9 @@ def test_list_user_playlists_returns_the_callers_page(tmp_path):
     assert 'from "public".user_playlists p' in page_query
     assert "order by p.updated_at desc, p.id desc" in page_query
     assert 'from "public".user_playlist_tracks t' in page_query
-    assert 'join "public".media_assets a on a.id = ut.asset_id' in page_query
-    assert "j.library_hidden = false" in page_query
+    assert 'join "public".media_assets a on a.id = t.asset_id' in page_query
+    assert "t.playlist_id = p.id" in page_query
+    assert "a.status = 'ready'" in page_query
     assert page_args == (profile["id"], 10, 0)
 
 
@@ -149,20 +173,13 @@ def test_create_user_playlist_rejects_invalid_metadata(tmp_path, payload):
 def test_get_user_playlist_orders_items_by_position_and_visibility(tmp_path):
     settings = make_settings(tmp_path, MEDIA_TOKEN_SECRET=MEDIA_SECRET)
     profile = _approved()
-    playlist = user_playlist_row(user_id=profile["id"], track_count=1)
-    first = track_row(track_id=uuid4(), cover_path="covers/first.jpg")
-    second = track_row(track_id=uuid4())
-    hidden = uuid4()
+    playlist = user_playlist_row(user_id=profile["id"], track_count=2)
+    first = _item_row(uuid4(), title="First", thumbnail_path="thumbs/first.jpg")
+    second = _item_row(uuid4(), title="Second")
     db = FakeDatabase()
-    db.queue_fetchrow(profile, playlist)
-    db.queue_fetch(
-        [
-            {"user_track_id": second["id"]},
-            {"user_track_id": hidden},
-            {"user_track_id": first["id"]},
-        ]
-    )
-    # The track query returns rows in an arbitrary order.
+    db.queue_fetchrow(profile, {**playlist, "owner_email": "", "is_owner": True})
+    # The item query returns the playlist order itself: no user library, no
+    # per-user visibility filter.
     db.queue_fetch([first, second])
 
     with app_client(settings, db) as (app, client):
@@ -173,24 +190,22 @@ def test_get_user_playlist_orders_items_by_position_and_visibility(tmp_path):
     assert response.status_code == 200
     body = response.json()
     assert [item["id"] for item in body["items"]] == [
-        str(second["id"]),
         str(first["id"]),
+        str(second["id"]),
     ]
-    assert body["items"][0]["cover_url"] is None
-    cover_url = body["items"][1]["cover_url"]
-    assert cover_url.startswith(f"/api/covers/{first['id']}?token=")
-    claims = verify_media_token(cover_url.split("token=", 1)[1], MEDIA_SECRET)
-    assert claims.asset_id == f"cover:{first['id']}"
-    assert claims.user_id == str(profile["id"])
+    assert [item["title"] for item in body["items"]] == ["First", "Second"]
+    # Items carry no uploaded cover; artwork comes from the asset thumbnail.
+    assert all(item["cover_url"] is None for item in body["items"])
+    assert all(item["job_id"] is None for item in body["items"])
+    thumbnail_url = body["items"][0]["thumbnail_url"]
+    assert thumbnail_url is not None
+    assert thumbnail_url.startswith(f"/api/thumbnails/{first['asset_id']}?token=")
 
-    membership_query, membership_args = db.calls[2][1], db.calls[2][2]
-    assert (
-        "order by t.position asc, t.user_track_id asc" in membership_query
-    )
-    assert membership_args == (playlist["id"],)
-    tracks_query, tracks_args = db.calls[3][1], db.calls[3][2]
-    assert "ut.id = any($2::uuid[])" in tracks_query
-    assert tracks_args == (profile["id"], [second["id"], hidden, first["id"]])
+    items_query, items_args = db.calls[2][1], db.calls[2][2]
+    assert 'from "public".user_playlist_tracks t' in items_query
+    assert "order by t.position asc, t.id asc" in items_query
+    assert "ut." not in items_query
+    assert items_args == (playlist["id"],)
 
 
 def test_get_user_playlist_hides_another_users_playlist(tmp_path):
@@ -285,7 +300,11 @@ def test_delete_user_playlist_soft_deletes_it(tmp_path):
     profile = _approved()
     playlist_id = uuid4()
     db = FakeDatabase()
-    db.queue_fetchrow(profile, {"id": playlist_id})
+    db.queue_fetchrow(
+        profile,
+        {"user_id": profile["id"], "is_owner": True},
+        {"id": playlist_id},
+    )
 
     with app_client(settings, db) as (app, client):
         response = client.delete(
@@ -293,7 +312,7 @@ def test_delete_user_playlist_soft_deletes_it(tmp_path):
         )
 
     assert response.status_code == 204
-    query, args = db.calls[1][1], db.calls[1][2]
+    query, args = db.calls[2][1], db.calls[2][2]
     assert 'update "public".user_playlists set deleted_at = now()' in query
     assert "id = $1 and user_id = $2 and deleted_at is null" in query
     assert args == (playlist_id, profile["id"])
@@ -320,14 +339,22 @@ def test_add_playlist_track_appends_and_returns_the_detail(tmp_path):
     playlist = user_playlist_row(user_id=profile["id"], track_count=1)
     track = track_row()
     db = FakeDatabase()
+    asset_id = uuid4()
+    item = _item_row(track["id"], asset_id=asset_id)
     db.queue_fetchrow(profile)
-    db.queue_fetchrow({"id": playlist["id"]})
-    db.queue_fetchrow({"id": track["id"]})
+    db.queue_fetchrow({"user_id": profile["id"], "is_owner": True})
+    db.queue_fetchrow(
+        {
+            "asset_id": asset_id,
+            "custom_title": "",
+            "custom_artist": "",
+            "custom_album": "",
+        }
+    )
     db.queue_execute("INSERT 0 1")
     db.queue_execute("UPDATE 1")
-    db.queue_fetchrow(playlist)
-    db.queue_fetch([{"user_track_id": track["id"]}])
-    db.queue_fetch([track])
+    db.queue_fetchrow({**playlist, "owner_email": "", "is_owner": True})
+    db.queue_fetch([item])
 
     with app_client(settings, db) as (app, client):
         response = client.post(
@@ -344,9 +371,10 @@ def test_add_playlist_track_appends_and_returns_the_detail(tmp_path):
     insert_query, insert_args = db.calls[3][1], db.calls[3][2]
     assert 'insert into "public".user_playlist_tracks' in insert_query
     assert "coalesce(max(t.position) + 1, 0)" in insert_query
-    assert "on conflict (playlist_id, user_track_id) do nothing" in insert_query
-    assert insert_args == (playlist["id"], track["id"])
-    assert db.calls[4][2] == (playlist["id"], profile["id"])
+    assert "on conflict (playlist_id, asset_id) do nothing" in insert_query
+    # The stored reference is the asset, and added_by is whoever appended it.
+    assert insert_args == (playlist["id"], asset_id, profile["id"], "", "", "")
+    assert db.calls[4][2] == (playlist["id"],)
 
 
 def test_add_playlist_track_rejects_a_track_that_is_not_visible(tmp_path):
@@ -355,7 +383,7 @@ def test_add_playlist_track_rejects_a_track_that_is_not_visible(tmp_path):
     playlist_id = uuid4()
     db = FakeDatabase()
     db.queue_fetchrow(profile)
-    db.queue_fetchrow({"id": playlist_id})
+    db.queue_fetchrow({"user_id": profile["id"], "is_owner": True})
     db.queue_fetchrow(None)
 
     with app_client(settings, db) as (app, client):
@@ -395,8 +423,8 @@ def test_remove_playlist_track_compacts_positions(tmp_path):
     track_id = uuid4()
     db = FakeDatabase()
     db.queue_fetchrow(profile)
-    db.queue_fetchrow({"id": playlist_id})
-    db.queue_fetchrow({"position": 1})
+    db.queue_fetchrow({"user_id": profile["id"], "is_owner": True})
+    db.queue_fetchrow({"id": track_id})
     db.queue_execute("DELETE 1")
     db.queue_execute("UPDATE 2")
     db.queue_execute("UPDATE 1")
@@ -413,7 +441,7 @@ def test_remove_playlist_track_compacts_positions(tmp_path):
     assert delete_args == (playlist_id, track_id)
     compact_query, compact_args = db.calls[3][1], db.calls[3][2]
     assert "set position = ranked.rn" in compact_query
-    assert "row_number() over (order by s.position) - 1 as rn" in compact_query
+    assert "row_number() over (order by s.position, s.id) - 1 as rn" in compact_query
     assert compact_args == (playlist_id,)
     assert db.connection.commits == 1
 
@@ -424,7 +452,7 @@ def test_remove_playlist_track_reports_404_when_not_a_member(tmp_path):
     playlist_id = uuid4()
     db = FakeDatabase()
     db.queue_fetchrow(profile)
-    db.queue_fetchrow({"id": playlist_id})
+    db.queue_fetchrow({"user_id": profile["id"], "is_owner": True})
     db.queue_fetchrow(None)
 
     with app_client(settings, db) as (app, client):
@@ -445,22 +473,16 @@ def test_reorder_playlist_tracks_rewrites_and_returns_the_new_order(tmp_path):
     second = track_row(title="Two")
     db = FakeDatabase()
     db.queue_fetchrow(profile)
-    db.queue_fetchrow({"id": playlist["id"]})
-    db.queue_fetch(
-        [
-            {"user_track_id": first["id"]},
-            {"user_track_id": second["id"]},
-        ]
-    )
+    db.queue_fetchrow({"user_id": profile["id"], "is_owner": True})
+    db.queue_fetch([{"id": first["id"]}, {"id": second["id"]}])
     db.queue_execute("UPDATE 1", "UPDATE 1", "UPDATE 1")
-    db.queue_fetchrow(playlist)
+    db.queue_fetchrow({**playlist, "owner_email": "", "is_owner": True})
     db.queue_fetch(
         [
-            {"user_track_id": second["id"]},
-            {"user_track_id": first["id"]},
+            _item_row(second["id"], title="Two"),
+            _item_row(first["id"], title="One"),
         ]
     )
-    db.queue_fetch([first, second])
     requested = [second["id"], first["id"]]
 
     with app_client(settings, db) as (app, client):
@@ -481,10 +503,7 @@ def test_reorder_playlist_tracks_rewrites_and_returns_the_new_order(tmp_path):
     assert len(updates) == 3
     for position, value in enumerate(requested):
         query, args = updates[position][1], updates[position][2]
-        assert (
-            "set position = $3 where playlist_id = $1 and user_track_id = $2"
-            in query
-        )
+        assert "set position = $3 where playlist_id = $1 and id = $2" in query
         assert args == (playlist["id"], value, position)
     assert 'update "public".user_playlists' in updates[2][1]
     assert db.connection.transactions == 1
@@ -508,10 +527,8 @@ def test_reorder_playlist_tracks_rejects_a_non_permutation(
     first, second = uuid4(), uuid4()
     db = FakeDatabase()
     db.queue_fetchrow(profile)
-    db.queue_fetchrow({"id": playlist_id})
-    db.queue_fetch(
-        [{"user_track_id": first}, {"user_track_id": second}]
-    )
+    db.queue_fetchrow({"user_id": profile["id"], "is_owner": True})
+    db.queue_fetch([{"id": first}, {"id": second}])
     requested = requested_factory(first, second)
 
     with app_client(settings, db) as (app, client):
@@ -627,17 +644,9 @@ def test_detail_track_count_matches_the_visible_items(tmp_path):
     settings = make_settings(tmp_path)
     profile = _approved()
     playlist = user_playlist_row(user_id=profile["id"], track_count=5)
-    first, second = track_row(), track_row()
-    hidden = uuid4()
+    first, second = _item_row(uuid4()), _item_row(uuid4())
     db = FakeDatabase()
-    db.queue_fetchrow(profile, playlist)
-    db.queue_fetch(
-        [
-            {"user_track_id": first["id"]},
-            {"user_track_id": hidden},
-            {"user_track_id": second["id"]},
-        ]
-    )
+    db.queue_fetchrow(profile, {**playlist, "owner_email": "", "is_owner": True})
     db.queue_fetch([first, second])
 
     with app_client(settings, db) as (app, client):
@@ -797,17 +806,22 @@ def test_add_playlist_track_twice_is_idempotent(tmp_path):
     playlist = user_playlist_row(user_id=profile["id"], track_count=1)
     track = track_row()
     db = FakeDatabase()
+    asset_id = uuid4()
     add_responses = (
         profile,
-        {"id": playlist["id"]},
-        {"id": track["id"]},
-        playlist,
+        {"user_id": profile["id"], "is_owner": True},
+        {
+            "asset_id": asset_id,
+            "custom_title": "",
+            "custom_artist": "",
+            "custom_album": "",
+        },
+        {**playlist, "owner_email": "", "is_owner": True},
     )
     for _ in range(2):
         db.queue_fetchrow(*add_responses)
         db.queue_execute("INSERT 0 1", "UPDATE 1")
-        db.queue_fetch([{"user_track_id": track["id"]}])
-        db.queue_fetch([track])
+        db.queue_fetch([_item_row(track["id"], asset_id=asset_id)])
 
     with app_client(settings, db) as (app, client):
         first = client.post(
@@ -834,7 +848,7 @@ def test_add_playlist_track_twice_is_idempotent(tmp_path):
     ]
     assert len(inserts) == 2
     assert all(
-        "on conflict (playlist_id, user_track_id) do nothing" in call[1]
+        "on conflict (playlist_id, asset_id) do nothing" in call[1]
         for call in inserts
     )
 
@@ -844,7 +858,11 @@ def test_reorder_empty_playlist_with_an_empty_order(tmp_path):
     profile = _approved()
     playlist = user_playlist_row(user_id=profile["id"], track_count=0)
     db = FakeDatabase()
-    db.queue_fetchrow(profile, {"id": playlist["id"]}, playlist)
+    db.queue_fetchrow(
+        profile,
+        {"user_id": profile["id"], "is_owner": True},
+        {**playlist, "owner_email": "", "is_owner": True},
+    )
     db.queue_fetch([], [])
     db.queue_execute("UPDATE 1")
 
@@ -937,7 +955,10 @@ def test_share_playlist_with_email_returns_the_recipient(tmp_path):
     assert lookup_args == ("friend@example.test",)
     insert_query, insert_args = db.calls[3][1], db.calls[3][2]
     assert 'insert into "public".user_playlist_shares' in insert_query
-    assert "on conflict (playlist_id, user_id) do nothing" in insert_query
+    # Re-sharing revives a playlist the recipient had dismissed.
+    assert "on conflict (playlist_id, user_id) do update set dismissed_at = null" in (
+        insert_query
+    )
     assert insert_args == (playlist["id"], friend["id"])
 
 

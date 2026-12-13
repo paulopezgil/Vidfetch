@@ -9,6 +9,7 @@ import type { Track, UserPlaylist } from "../types/v2";
 import {
   addUserPlaylistTrack,
   createUserPlaylist,
+  listSharedUserPlaylists,
   listUserPlaylists,
 } from "../lib/api";
 import Button from "./Button";
@@ -33,8 +34,8 @@ const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Material 3 dialog listing the caller's curated playlists so the current
- * track can be appended to one.
+ * Material 3 dialog listing the curated playlists the caller can append to:
+ * their own, and the ones shared with them.
  *
  * The API is idempotent, so re-adding a track reports that it was already
  * there instead of surfacing an error. A quick inline form can create a new
@@ -85,9 +86,14 @@ export default function AddToPlaylistDialog({
     setNewName("");
     setFormError(null);
 
-    void listUserPlaylists({ limit: LIST_LIMIT })
-      .then((page) => {
-        if (!cancelled) setPlaylists(page.items);
+    // A member may append to playlists shared with them, so both lists are
+    // offered: owned first, then the ones other accounts shared.
+    void Promise.all([
+      listUserPlaylists({ limit: LIST_LIMIT }),
+      listSharedUserPlaylists({ limit: LIST_LIMIT }),
+    ])
+      .then(([owned, shared]) => {
+        if (!cancelled) setPlaylists([...owned.items, ...shared.items]);
       })
       .catch((e) => {
         if (!cancelled) {

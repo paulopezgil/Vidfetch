@@ -132,7 +132,11 @@ export type PlaylistItemStatus =
 export interface Track {
   id: string;
   asset_id: string;
-  job_id: string;
+  /**
+   * Backing download job. Null for a curated-playlist item the viewer never
+   * downloaded: those are asset-backed and playable without a job of theirs.
+   */
+  job_id: string | null;
   canonical_id: string;
   title: string;
   artist: string;

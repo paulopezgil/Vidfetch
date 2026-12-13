@@ -628,6 +628,9 @@ export const ca = {
     "No s’ha pogut desar l’ordre de la llista",
   "userPlaylist.options": "Opcions de la llista",
   "userPlaylist.delete": "Elimina la llista",
+"userPlaylist.removeFromMine": "Elimina de les meves llistes",
+"userPlaylist.confirmRemoveTitle": "Vols treure aquesta llista?",
+"userPlaylist.confirmRemoveBody": "Només desapareixerà de les teves llistes; els altres usuaris la conserven.",
   "userPlaylist.emptyTitle": "Aquesta llista és buida",
   "userPlaylist.emptyOwnerBody":
     "Afegeix cançons de la vostra biblioteca per començar a escoltar-les en ordre.",
