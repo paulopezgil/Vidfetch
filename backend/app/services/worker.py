@@ -994,7 +994,13 @@ class Worker:
                 return ready(claim.asset.get("id"))
             if state == "cancelled":
                 return _PlaylistItemOutcome(status="cancelled")
-            return failed(message)
+            # The claim handed this item to a *sibling job* that holds the
+            # asset lease, and ``_await_asset`` already blocked for the whole
+            # ``wait_timeout`` waiting for it. That is not a transient network
+            # error, so it is not retried: a retry would re-enter the same wait
+            # on the same in-flight asset and multiply the time one item can
+            # hold a worker slot by the attempt budget. One wait per item.
+            return failed(message, retryable=False)
 
         progress_context = _PlaylistProgress(
             total=context.total,

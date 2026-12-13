@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 from backend.app.services import assets as assets_service
+from backend.app.services import worker as worker_module
 from backend.app.services import ytdlp as ytdlp_service
 from backend.app.services.options import options_hash
 from backend.app.services.storage import Storage
@@ -165,8 +167,31 @@ class RecordingPlaylists:
 
 
 class PlaylistAssets:
-    def __init__(self, *, ready_canonicals=()):
+    def __init__(
+        self,
+        *,
+        ready_canonicals=(),
+        waiting_canonicals=(),
+        sibling_ready_after_polls=None,
+    ):
         self.ready_canonicals = set(ready_canonicals)
+        # Canonicals another job is already fetching: ``claim_asset`` returns
+        # ``wait=True`` for them, and ``get_asset`` reports the sibling's row.
+        # ``sibling_ready_after_polls`` is how many polls the sibling needs
+        # before it turns ready (``None``: it never does).
+        self.waiting_canonicals = set(waiting_canonicals)
+        self.sibling_ready_after_polls = sibling_ready_after_polls
+        self.sibling_assets = {
+            canonical: asset_row(
+                asset_id=uuid4(),
+                canonical_id=canonical,
+                status="processing",
+                attempts=1,
+            )
+            for canonical in self.waiting_canonicals
+        }
+        self.waits = 0
+        self.sibling_polls = 0
         self.ready_assets = {
             canonical: asset_row(
                 asset_id=uuid4(),
@@ -190,6 +215,12 @@ class PlaylistAssets:
             return assets_service.AssetClaim(
                 asset=self.ready_assets[canonical], cache_hit=True
             )
+        sibling = self.sibling_assets.get(canonical)
+        if sibling is not None:
+            # Another job holds the lease on this asset: report a wait, never
+            # a claim, so the item polls instead of downloading a duplicate.
+            self.waits += 1
+            return assets_service.AssetClaim(asset=dict(sibling), wait=True)
         asset = self.assets.get(canonical)
         if asset is None:
             asset = asset_row(
@@ -210,6 +241,18 @@ class PlaylistAssets:
         self.failed.append((str(asset_id), message))
 
     async def get_asset(self, db, asset_id):
+        for asset in self.sibling_assets.values():
+            if str(asset["id"]) != str(asset_id):
+                continue
+            self.sibling_polls += 1
+            if (
+                self.sibling_ready_after_polls is not None
+                and self.sibling_polls >= self.sibling_ready_after_polls
+            ):
+                asset["status"] = "ready"
+                asset["file_path"] = f"assets/{uuid4()}/sibling.mp4"
+                asset["file_size_bytes"] = 1
+            return dict(asset)
         for asset in self.assets.values():
             if str(asset["id"]) == str(asset_id):
                 return asset
@@ -346,7 +389,7 @@ def _writing_download(fail_urls=(), cancel_event=None, before=None):
     return download
 
 
-def _worker(tmp_path, jobs, playlists, assets, ytdlp, **kwargs):
+def _worker(tmp_path, jobs, playlists, assets, ytdlp, *, wait_timeout=2, **kwargs):
     settings = make_settings(tmp_path)
     storage = Storage(settings.download_dir)
     storage.ensure_directories()
@@ -361,7 +404,7 @@ def _worker(tmp_path, jobs, playlists, assets, ytdlp, **kwargs):
         poll_interval=0.01,
         progress_interval=0.01,
         lease_renew_seconds=30,
-        wait_timeout=2,
+        wait_timeout=wait_timeout,
         **kwargs,
     )
 
@@ -1165,3 +1208,131 @@ def test_cancel_requested_between_attempts_stops_the_retries(tmp_path):
     assert playlists.items[0]["status"] == "cancelled"
     assert jobs.rows[str(job["id"])]["status"] == "cancelled"
     assert jobs.item_jobs == []
+
+
+def test_item_takes_the_ready_asset_when_another_job_is_fetching_it(tmp_path):
+    """A ``claim.wait`` claim means poll the sibling, then link its asset."""
+    entries = _entries(1)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets(
+        waiting_canonicals={"youtube:vid1"}, sibling_ready_after_polls=3
+    )
+    download = _writing_download()
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries), download=download
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    sibling = assets.sibling_assets["youtube:vid1"]
+    # The item never downloaded a duplicate: it waited for the other job.
+    assert assets.waits == 1
+    assert download.calls == []
+    assert str(playlists.items[0]["asset_id"]) == str(sibling["id"])
+    assert playlists.items[0]["status"] == "ready"
+    assert [item_job["status"] for item_job in jobs.item_jobs] == ["ready"]
+    assert str(jobs.item_jobs[0]["asset_id"]) == str(sibling["id"])
+    assert playlists.playlist["status"] == "ready"
+    assert jobs.rows[str(job["id"])]["status"] == "ready"
+
+
+def test_waiting_for_a_sibling_asset_that_never_readies_is_not_retried(
+    tmp_path,
+):
+    """One wait, not one per attempt.
+
+    ``_await_asset`` blocks for the whole ``wait_timeout``. A wait that times
+    out is a sibling job that never finished, not a transient network error:
+    retrying it would re-enter the same wait on the same in-flight asset and
+    multiply the time one item can hold a worker slot by the attempt budget.
+    """
+    entries = _entries(1)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets(waiting_canonicals={"youtube:vid1"})
+    download = _writing_download()
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries), download=download
+    )
+    worker = _worker(
+        tmp_path, jobs, playlists, assets, ytdlp, wait_timeout=1
+    )
+
+    started = time.monotonic()
+    run(worker.process_job(job))
+    elapsed = time.monotonic() - started
+
+    # One claim, one wait: 5 attempts would claim and wait five times.
+    assert assets.waits == 1
+    assert len(assets.claim_kwargs) == 1
+    assert _attempts(playlists, 1) == 1
+    assert download.calls == []
+    assert playlists.items[0]["status"] == "failed"
+    assert playlists.items[0]["error"] == (
+        "Timed out waiting for an existing download of this video."
+    )
+    assert [item_job["status"] for item_job in jobs.item_jobs] == ["failed"]
+    assert jobs.item_jobs[0]["error"] == (
+        "Timed out waiting for an existing download of this video."
+    )
+    # ~1 s (one wait_timeout), not ~5 s (one per attempt).
+    assert elapsed < 3.0
+
+
+def test_cancel_during_the_retry_sleep_stops_the_item_promptly(
+    tmp_path, monkeypatch
+):
+    """The backoff sleep must wake on cancel instead of running to completion."""
+    monkeypatch.setattr(worker_module, "PLAYLIST_ITEM_MAX_BACKOFF", 30.0)
+    entries = _entries(1)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    cancel_event = threading.Event()
+    timers: list[threading.Timer] = []
+
+    def arm_cancel_during_the_sleep(url):
+        # The download returns first, so the event is set while the worker is
+        # inside ``_sleep_unless_cancelled``; only that sleep can notice it
+        # before the next loop-top check.
+        timer = threading.Timer(0.05, cancel_event.set)
+        timer.start()
+        timers.append(timer)
+
+    download = _writing_download(
+        fail_urls=("/v1",), before=arm_cancel_during_the_sleep
+    )
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries), download=download
+    )
+    worker = _worker(
+        tmp_path,
+        jobs,
+        playlists,
+        assets,
+        ytdlp,
+        item_retry_backoff=30.0,
+    )
+
+    started = time.monotonic()
+    try:
+        run(worker.process_job(job, cancel=cancel_event))
+        elapsed = time.monotonic() - started
+    finally:
+        for timer in timers:
+            timer.cancel()
+
+    assert download.calls == ["https://example.test/v1"]
+    assert _attempts(playlists, 1) == 1
+    assert playlists.items[0]["status"] == "cancelled"
+    assert playlists.playlist["status"] == "cancelled"
+    assert jobs.rows[str(job["id"])]["status"] == "cancelled"
+    assert jobs.item_jobs == []
+    # A plain ``asyncio.sleep`` would run the full 30 s backoff before the
+    # loop-top check saw the cancel.
+    assert elapsed < 5.0
