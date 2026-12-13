@@ -88,8 +88,15 @@ def _video_info(url):
     }
 
 
-def _fake_ytdlp():
-    """A yt-dlp double: one flat playlist, real files on disk."""
+def _fake_ytdlp(*, fail_first=()):
+    """A yt-dlp double: one flat playlist, real files on disk.
+
+    ``fail_first`` lists source URLs whose *first* download raises a transient
+    ``DownloadError``; the worker's retry then succeeds — the real one, with
+    the real claim/lease SQL.
+    """
+    calls: list[str] = []
+    failures_left = {url: 1 for url in fail_first}
 
     def get_info(url, settings):
         if url == PLAYLIST_URL:
@@ -107,6 +114,12 @@ def _fake_ytdlp():
         album="",
         cover=None,
     ):
+        calls.append(url)
+        if failures_left.get(url, 0) > 0:
+            failures_left[url] -= 1
+            raise ytdlp_service.DownloadError(
+                "Network error while contacting the site."
+            )
         progress_cb({"status": "downloading", "percent": 50.0})
         path = Path(workdir) / "audio.mp3"
         path.write_bytes(f"bytes:{url}".encode("utf-8"))
@@ -121,6 +134,7 @@ def _fake_ytdlp():
             "extractor_key": "youtube",
         }
 
+    download_video.calls = calls
     return SimpleNamespace(
         get_info=get_info,
         download_video=download_video,
@@ -142,12 +156,12 @@ def _settings(database_url, storage):
     )
 
 
-def _worker(db, storage, settings):
+def _worker(db, storage, settings, *, ytdlp=None):
     return Worker(
         settings,
         db,
         storage,
-        ytdlp=_fake_ytdlp(),
+        ytdlp=ytdlp or _fake_ytdlp(),
         poll_interval=0.01,
         progress_interval=0.01,
         lease_renew_seconds=30,
@@ -156,7 +170,9 @@ def _worker(db, storage, settings):
     )
 
 
-async def _run_playlist_download(db, storage, settings, user_id):
+async def _run_playlist_download(
+    db, storage, settings, user_id, *, ytdlp=None
+):
     """Queue one playlist job and run the worker on it to a terminal state."""
     job = await jobs.create_job(
         db,
@@ -167,7 +183,7 @@ async def _run_playlist_download(db, storage, settings, user_id):
         options_hash=options_hash(FORMAT, False, {"kind": "playlist"}),
         format_selector=FORMAT,
     )
-    await _worker(db, storage, settings).process_job(job)
+    await _worker(db, storage, settings, ytdlp=ytdlp).process_job(job)
     row = await jobs.get_job(db, job["id"])
     assert row is not None
     return row
@@ -300,6 +316,88 @@ def test_a_direct_song_download_reuses_the_playlist_asset(
         finally:
             await cleanup_test_data(
                 db, profiles=[owner], canonical_ids=SONG_CANONICALS
+            )
+
+    db_run(scenario)
+
+
+def test_a_retried_item_reuses_the_same_asset_row(
+    db_run, database_url, media_storage
+):
+    """A retry must re-claim one ``media_assets`` row, not insert a second.
+
+    The unit suite asserts this against a dict fake that caches one row per
+    canonical id and so cannot return a second row whatever the worker does.
+    Here the claim/wait SQL in ``assets.claim_asset`` decides it: the first
+    attempt fails and marks the asset row ``failed``; the retry must lock that
+    same ``(canonical_id, options_hash)`` row and re-claim it in place.
+    """
+    retry_canonical = SONG_CANONICALS[0]
+    retry_url = ENTRIES[0]["source_url"]
+
+    async def scenario(db):
+        owner = await create_profile(db)
+        settings = _settings(database_url, media_storage)
+        ytdlp = _fake_ytdlp(fail_first=(retry_url,))
+        try:
+            job = await _run_playlist_download(
+                db, media_storage, settings, owner["id"], ytdlp=ytdlp
+            )
+            assert job["status"] == "ready", job["error"]
+            assert job["error"] == ""
+
+            # The first attempt failed and was retried, really.
+            assert ytdlp.download_video.calls.count(retry_url) == 2
+
+            # One row per track under the real cache key; the retried track
+            # gained no second row, under that key or under a derived one.
+            rows = await db.fetch(
+                f"select id, canonical_id, options_hash, status, attempts "
+                f"from {db.schema_sql}.media_assets "
+                "where canonical_id = any($1::text[])",
+                SONG_CANONICALS,
+            )
+            assert sorted(row["canonical_id"] for row in rows) == sorted(
+                SONG_CANONICALS
+            )
+            retried = [
+                row for row in rows if row["canonical_id"] == retry_canonical
+            ]
+            assert len(retried) == 1
+            assert retried[0]["status"] == "ready"
+            # Re-claimed in place: the same row counted the second attempt.
+            assert retried[0]["attempts"] == 2
+            assert retried[0]["options_hash"] == options_hash(
+                FORMAT, False, {"kind": "video"}
+            )
+
+            # And the item links that one asset, as a single ready job row.
+            items = await db.fetch(
+                f"select status, asset_id, job_id from {db.schema_sql}"
+                ".playlist_items where canonical_id = $1",
+                retry_canonical,
+            )
+            assert len(items) == 1
+            assert items[0]["status"] == "ready"
+            assert str(items[0]["asset_id"]) == str(retried[0]["id"])
+            item_jobs = await db.fetch(
+                f"select status, asset_id from {db.schema_sql}.download_jobs "
+                "where user_id = $1 and kind = 'playlist_item' "
+                "and source_url = $2",
+                owner["id"],
+                retry_url,
+            )
+            assert [item_job["status"] for item_job in item_jobs] == ["ready"]
+            assert str(item_jobs[0]["asset_id"]) == str(retried[0]["id"])
+        finally:
+            await cleanup_test_data(
+                db, profiles=[owner], canonical_ids=SONG_CANONICALS
+            )
+            # A regression that derives a new key leaves a stray row behind;
+            # drop anything left under this file's canonical prefix.
+            await db.execute(
+                f"delete from {db.schema_sql}.media_assets "
+                "where canonical_id like 'youtube:dedupe-%'"
             )
 
     db_run(scenario)
