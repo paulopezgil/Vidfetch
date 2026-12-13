@@ -257,6 +257,42 @@ def playlist_info(entries, *, thumbnail=None):
     }
 
 
+def loose_playlist_info(entries):
+    """Like :func:`playlist_info` but tolerates entries without a canonical id.
+
+    Flat extraction can return an entry with no id and no URL at all; the
+    worker then has to resolve (or reject) that item on its own.
+    """
+    info = {
+        "type": "playlist",
+        "id": "PL1",
+        "title": "List",
+        "canonical_id": "youtube:PL1",
+        "extractor_key": "youtube",
+        "channel": "Channel",
+        "thumbnail": None,
+        "item_count": len(entries),
+        "truncated": False,
+    }
+    info["entries"] = [
+        {
+            "id": (
+                entry["canonical_id"].split(":", 1)[-1]
+                if entry["canonical_id"]
+                else ""
+            ),
+            "title": entry["title"],
+            "url": entry["source_url"],
+            "canonical_id": entry["canonical_id"],
+            "channel": entry.get("channel") or "",
+            "duration": entry.get("duration_seconds"),
+            "thumbnail": entry.get("thumbnail"),
+        }
+        for entry in entries
+    ]
+    return info
+
+
 def _fake_ytdlp(*, info, download, thumbnail=None):
     return SimpleNamespace(
         get_info=info,
@@ -310,7 +346,7 @@ def _writing_download(fail_urls=(), cancel_event=None, before=None):
     return download
 
 
-def _worker(tmp_path, jobs, playlists, assets, ytdlp):
+def _worker(tmp_path, jobs, playlists, assets, ytdlp, **kwargs):
     settings = make_settings(tmp_path)
     storage = Storage(settings.download_dir)
     storage.ensure_directories()
@@ -326,6 +362,7 @@ def _worker(tmp_path, jobs, playlists, assets, ytdlp):
         progress_interval=0.01,
         lease_renew_seconds=30,
         wait_timeout=2,
+        **kwargs,
     )
 
 
@@ -426,7 +463,9 @@ def test_playlist_partial_failure_marks_item_failed_and_job_ready(tmp_path):
         info=lambda url, settings: playlist_info(entries),
         download=_writing_download(fail_urls=("/v2",)),
     )
-    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+    worker = _worker(
+        tmp_path, jobs, playlists, assets, ytdlp, item_retry_backoff=0.001
+    )
 
     run(worker.process_job(job))
 
@@ -436,7 +475,11 @@ def test_playlist_partial_failure_marks_item_failed_and_job_ready(tmp_path):
         "Network error while contacting the site."
     )
     assert len(assets.ready) == 1
-    assert len(assets.failed) == 1
+    # Every attempt re-claims the same shared asset row, so the failures all
+    # land on one asset instead of a fresh row per retry.
+    assert {asset_id for asset_id, _ in assets.failed} == {
+        str(assets.assets["youtube:vid2"]["id"])
+    }
 
     # One ready and one failed item job; the failed job carries the safe error
     # and never an asset.
@@ -714,7 +757,9 @@ def test_playlist_all_items_failing_marks_job_failed(tmp_path):
         info=lambda url, settings: playlist_info(entries),
         download=_writing_download(fail_urls=("/v1", "/v2")),
     )
-    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+    worker = _worker(
+        tmp_path, jobs, playlists, assets, ytdlp, item_retry_backoff=0.001
+    )
 
     run(worker.process_job(job))
 
@@ -817,3 +862,306 @@ def test_playlist_url_resolving_to_video_fails_without_items(tmp_path):
     assert jobs.rows[str(job["id"])]["error"] == "This URL is not a playlist."
     assert playlists.upsert_kwargs is None
     assert assets.claim_kwargs == []
+
+
+def _attempts(playlists, position):
+    """How many times the worker started an attempt at ``position``."""
+    return sum(
+        1
+        for started, fields in playlists.item_updates
+        if started == position and fields.get("status") == "downloading"
+    )
+
+
+def _flaky_download(*, fail_attempts, failing_suffix="/v1"):
+    """Download that fails with a transient error for the first N calls."""
+    calls: list[str] = []
+
+    def download(
+        url,
+        fmt,
+        embed_subs,
+        workdir,
+        progress_cb,
+        cancel,
+        settings,
+        album="",
+        cover=None,
+    ):
+        calls.append(url)
+        attempts = sum(1 for call in calls if call.endswith(failing_suffix))
+        if url.endswith(failing_suffix) and attempts <= fail_attempts:
+            raise ytdlp_service.DownloadError(
+                "Network error while contacting the site."
+            )
+        path = Path(workdir) / "video.mp4"
+        path.write_bytes(f"bytes:{url}".encode("utf-8"))
+        return {
+            "id": url.rsplit("/", 1)[-1],
+            "title": f"Video {url.rsplit('/', 1)[-1]}",
+            "filepath": str(path),
+            "thumbnail": None,
+            "ext": "mp4",
+            "canonical_id": "",
+            "extractor_key": "youtube",
+        }
+
+    download.calls = calls
+    return download
+
+
+def test_transient_item_failure_is_retried_until_it_succeeds(tmp_path):
+    """A transient download error must not surface as a failed item."""
+    entries = _entries(2)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    download = _flaky_download(fail_attempts=2, failing_suffix="/v1")
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries),
+        download=download,
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    assert download.calls.count("https://example.test/v1") == 3
+    assert _attempts(playlists, 1) == 3
+    assert [item["status"] for item in playlists.items] == ["ready", "ready"]
+    assert playlists.items[0]["error"] == ""
+    assert playlists.playlist["status"] == "ready"
+    assert jobs.rows[str(job["id"])]["status"] == "ready"
+    assert jobs.rows[str(job["id"])]["error"] == ""
+
+    # Each item produced exactly one terminal job, however many attempts it took.
+    assert [job["status"] for job in jobs.item_jobs] == ["ready", "ready"]
+    assert [job["item_index"] for job in jobs.item_jobs] == [1, 2]
+
+    # A retry re-claims the same shared asset row instead of making a new one.
+    assert {asset_id for asset_id, _ in assets.failed} == {
+        str(assets.assets["youtube:vid1"]["id"])
+    }
+
+
+def test_item_is_retried_five_times_then_recorded_once_as_failed(tmp_path):
+    """The retry budget is 5 attempts, and attempts are not list entries."""
+    entries = _entries(2)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    download = _writing_download(fail_urls=("/v2",))
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries),
+        download=download,
+    )
+    worker = _worker(
+        tmp_path, jobs, playlists, assets, ytdlp, item_retry_backoff=0.001
+    )
+
+    run(worker.process_job(job))
+
+    assert download.calls.count("https://example.test/v2") == 5
+    assert _attempts(playlists, 2) == 5
+
+    # One row per item, whatever the number of attempts.
+    assert len(jobs.item_jobs) == 2
+    assert [job["status"] for job in jobs.item_jobs] == ["ready", "failed"]
+    assert jobs.item_jobs[1]["error"] == (
+        "Network error while contacting the site."
+    )
+    assert playlists.items[1]["status"] == "failed"
+    assert playlists.items[1]["error"] == (
+        "Network error while contacting the site."
+    )
+
+    # The run still finished, and the summary counts items, not attempts.
+    row = jobs.rows[str(job["id"])]
+    assert row["status"] == "ready"
+    assert row["error"] == (
+        "1 of 2 items failed. Network error while contacting the site."
+    )
+    assert playlists.playlist["status"] == "partial"
+
+
+def test_item_without_a_source_url_fails_on_the_first_attempt(tmp_path):
+    entries = [
+        {
+            "canonical_id": "",
+            "source_url": "",
+            "title": "Clip 1",
+            "duration_seconds": 10,
+        }
+    ]
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    download = _writing_download()
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: loose_playlist_info(entries),
+        download=download,
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    assert download.calls == []
+    assert _attempts(playlists, 1) == 1
+    assert playlists.items[0]["status"] == "failed"
+    assert playlists.items[0]["error"] == (
+        "This playlist item has no source URL."
+    )
+    assert [job["status"] for job in jobs.item_jobs] == ["failed"]
+    assert jobs.item_jobs[0]["error"] == (
+        "This playlist item has no source URL."
+    )
+
+
+def test_item_that_is_not_a_video_fails_on_the_first_attempt(tmp_path):
+    entries = [
+        {
+            "canonical_id": "",
+            "source_url": "https://example.test/list-2",
+            "title": "Nested list",
+            "duration_seconds": None,
+        }
+    ]
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    item_info_calls: list[str] = []
+
+    def info(url, settings):
+        if url.endswith("/list"):
+            return loose_playlist_info(entries)
+        item_info_calls.append(url)
+        return {"type": "playlist", "id": "PL2", "title": "Nested"}
+
+    ytdlp = _fake_ytdlp(info=info, download=_writing_download())
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    assert item_info_calls == ["https://example.test/list-2"]
+    assert _attempts(playlists, 1) == 1
+    assert playlists.items[0]["status"] == "failed"
+    assert playlists.items[0]["error"] == "This playlist item is not a video."
+    assert [job["status"] for job in jobs.item_jobs] == ["failed"]
+
+
+def test_item_without_a_stable_identity_fails_on_the_first_attempt(tmp_path):
+    entries = [
+        {
+            "canonical_id": "",
+            "source_url": "https://example.test/v1",
+            "title": "Clip 1",
+            "duration_seconds": 10,
+        }
+    ]
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+
+    def info(url, settings):
+        if url.endswith("/list"):
+            return loose_playlist_info(entries)
+        return {"type": "video", "id": "", "extractor_key": "", "title": "x"}
+
+    ytdlp = _fake_ytdlp(info=info, download=_writing_download())
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job))
+
+    assert assets.claim_kwargs == []
+    assert _attempts(playlists, 1) == 1
+    assert playlists.items[0]["status"] == "failed"
+    assert playlists.items[0]["error"] == (
+        "Could not determine a stable identity for this video."
+    )
+    assert [job["status"] for job in jobs.item_jobs] == ["failed"]
+
+
+def test_cancelled_item_is_never_retried(tmp_path):
+    entries = _entries(2)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    cancel_event = threading.Event()
+    calls: list[str] = []
+
+    def download(
+        url,
+        fmt,
+        embed_subs,
+        workdir,
+        progress_cb,
+        cancel,
+        settings,
+        album="",
+        cover=None,
+    ):
+        calls.append(url)
+        cancel_event.set()
+        raise ytdlp_service.DownloadCancelled()
+
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries), download=download
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job, cancel=cancel_event))
+
+    assert calls == ["https://example.test/v1"]
+    assert _attempts(playlists, 1) == 1
+    assert [item["status"] for item in playlists.items] == [
+        "cancelled",
+        "cancelled",
+    ]
+    assert playlists.playlist["status"] == "cancelled"
+    assert jobs.rows[str(job["id"])]["status"] == "cancelled"
+    assert jobs.item_jobs == []
+
+
+def test_cancel_requested_between_attempts_stops_the_retries(tmp_path):
+    entries = _entries(1)
+    job = _playlist_job()
+    jobs = RecordingJobs([job])
+    playlists = RecordingPlaylists(entries)
+    assets = PlaylistAssets()
+    cancel_event = threading.Event()
+    calls: list[str] = []
+
+    def download(
+        url,
+        fmt,
+        embed_subs,
+        workdir,
+        progress_cb,
+        cancel,
+        settings,
+        album="",
+        cover=None,
+    ):
+        calls.append(url)
+        cancel_event.set()
+        raise ytdlp_service.DownloadError(
+            "Network error while contacting the site."
+        )
+
+    ytdlp = _fake_ytdlp(
+        info=lambda url, settings: playlist_info(entries), download=download
+    )
+    worker = _worker(tmp_path, jobs, playlists, assets, ytdlp)
+
+    run(worker.process_job(job, cancel=cancel_event))
+
+    assert calls == ["https://example.test/v1"]
+    assert _attempts(playlists, 1) == 1
+    assert playlists.items[0]["status"] == "cancelled"
+    assert jobs.rows[str(job["id"])]["status"] == "cancelled"
+    assert jobs.item_jobs == []

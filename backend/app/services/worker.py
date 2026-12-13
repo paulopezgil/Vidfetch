@@ -37,6 +37,13 @@ DEFAULT_POLL_INTERVAL = 0.5
 DEFAULT_PROGRESS_INTERVAL = 1.0
 MAX_WAIT_SECONDS = 600
 
+# One playlist item gets this many attempts before it is recorded as failed.
+# Transient network/site errors are common in a long playlist, and a single
+# retry exhausted item must never stop the rest of the run.
+PLAYLIST_ITEM_MAX_ATTEMPTS = 5
+PLAYLIST_ITEM_RETRY_BACKOFF = 0.2
+PLAYLIST_ITEM_MAX_BACKOFF = 1.0
+
 
 def _text(value: Any) -> str:
     """Return ``value`` as a trimmed, whitespace-collapsed string."""
@@ -80,6 +87,42 @@ class _PlaylistContext:
     options_hash: str
     format_selector: str
     total: int
+
+
+class _PermanentItemError(Exception):
+    """A playlist item failure that another attempt cannot fix."""
+
+
+@dataclass
+class _PlaylistItemAttempt:
+    """Everything one attempt at a playlist item needs."""
+
+    job: dict[str, Any]
+    context: _PlaylistContext
+    item: dict[str, Any]
+    position: int
+    item_title: str
+    item_channel: str
+    thumbnail: str | None
+    entry_music: dict[str, str]
+
+
+@dataclass
+class _PlaylistItemOutcome:
+    """Result of one attempt at a playlist item.
+
+    ``retryable`` is False for permanent failures (no source URL, not a video,
+    no stable identity) and unused for ``ready``/``cancelled``.
+    """
+
+    status: str
+    message: str = ""
+    asset_id: Any = None
+    retryable: bool = True
+    title: str = ""
+    artist: str = ""
+    album: str = ""
+    source_url: str = ""
 
 
 class _ProgressState:
@@ -165,6 +208,8 @@ class Worker:
         progress_interval: float = DEFAULT_PROGRESS_INTERVAL,
         lease_renew_seconds: int | None = None,
         wait_timeout: int | None = None,
+        item_attempts: int = PLAYLIST_ITEM_MAX_ATTEMPTS,
+        item_retry_backoff: float = PLAYLIST_ITEM_RETRY_BACKOFF,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -185,6 +230,8 @@ class Worker:
             if wait_timeout is not None
             else min(MAX_WAIT_SECONDS, max(30, int(settings.job_lease_seconds)))
         )
+        self.item_attempts = max(1, int(item_attempts))
+        self.item_retry_backoff = max(0.0, float(item_retry_backoff))
 
         self._loop_task: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -652,340 +699,37 @@ class Worker:
 
         for index, item in enumerate(items):
             position = int(item.get("position") or index + 1)
-            item_title = item.get("title") or f"Item {position}"
-            item_channel = (
-                str(
-                    item.get("channel")
-                    or entry_channels.get(
-                        str(item.get("canonical_id") or ""), ""
-                    )
-                    or channel
-                    or ""
-                ).strip()
-            )
-
-            if cancel.is_set():
-                cancelled = True
-                await self._cancel_remaining_items(
-                    playlist_id, items[index:]
-                )
-                break
-
-            await self.jobs.update_job(
-                self.db,
-                job_id,
-                status="downloading",
-                item_index=position,
-                item_count=total,
-                current_item_title=item_title,
-                current_item_progress=0,
-                progress=round(successes / total * 100, 2),
-            )
-            try:
-                await self.playlists.update_item(
-                    self.db,
-                    playlist_id,
-                    position,
-                    status="downloading",
-                    error="",
-                )
-            except Exception:  # noqa: BLE001 - item status is best effort
-                logger.exception(
-                    "Failed to mark playlist item %s:%s downloading",
-                    playlist_id,
-                    position,
-                )
-
-            try:
-                item_info = await self._resolve_playlist_item(
-                    item,
-                    cancel,
-                    thumbnail=flat_thumbnails.get(
-                        str(item.get("canonical_id") or "")
-                    ),
-                    channel=item_channel,
-                )
-            except self.ytdlp.DownloadCancelled:
-                cancelled = True
-                await self._mark_item_cancelled(playlist_id, position)
-                await self._cancel_remaining_items(
-                    playlist_id, items[index + 1 :]
-                )
-                break
-            except self.ytdlp.DownloadError as exc:
-                message = self.ytdlp.redact_sensitive(exc.message)[:500]
-                failures.append(message)
-                await self._mark_item_failed(
-                    context,
-                    item,
-                    position=position,
-                    message=message,
-                    artist=item_channel,
-                    source_url=item.get("source_url") or "",
-                    title=item_title,
-                )
-                await self._update_playlist_job_progress(
-                    job_id, position, total, successes
-                )
-                continue
-            except Exception:  # noqa: BLE001
-                logger.exception(
-                    "Failed to resolve playlist item %s:%s",
-                    playlist_id,
-                    position,
-                )
-                message = "Could not retrieve information for this video."
-                failures.append(message)
-                await self._mark_item_failed(
-                    context,
-                    item,
-                    position=position,
-                    message=message,
-                    artist=item_channel,
-                    source_url=item.get("source_url") or "",
-                    title=item_title,
-                )
-                await self._update_playlist_job_progress(
-                    job_id, position, total, successes
-                )
-                continue
-
-            if cancel.is_set():
-                cancelled = True
-                await self._mark_item_cancelled(playlist_id, position)
-                await self._cancel_remaining_items(
-                    playlist_id, items[index + 1 :]
-                )
-                break
-
-            item_artist = str(
-                item_info.get("channel") or item_channel or ""
-            ).strip()
-            source_url = (
-                item_info.get("webpage_url")
-                or item.get("source_url")
-                or ""
-            )
-            music_info = {
-                **item_info,
-                **entry_music.get(
-                    str(item.get("canonical_id") or ""), {}
-                ),
-            }
-            item_music = ytdlp_service.music_metadata(
-                music_info, fallback_artist=item_artist
-            )
-            item_artist = item_music["artist"] or item_artist
-            item_album = item_music["album"]
-            resolved_title = item_music["title"] or item_title
-
-            item_canonical = (item_info.get("canonical_id") or "").strip()
-            if not item_canonical:
-                try:
-                    item_canonical = self.assets.canonical_id(
-                        item_info.get("extractor_key") or "",
-                        str(item_info.get("id") or ""),
-                    )
-                except ValueError:
-                    item_canonical = ""
-            if not item_canonical:
-                message = "Could not determine a stable identity for this video."
-                failures.append(message)
-                await self._mark_item_failed(
-                    context,
-                    item,
-                    position=position,
-                    message=message,
-                    artist=item_artist,
-                    source_url=source_url,
-                    title=resolved_title,
-                )
-                await self._update_playlist_job_progress(
-                    job_id, position, total, successes
-                )
-                continue
-
-            if (
-                not item.get("canonical_id")
-                or not item.get("source_url")
-                or not item.get("title")
-            ):
-                try:
-                    await self.playlists.update_item(
-                        self.db,
-                        playlist_id,
-                        position,
-                        status="downloading",
-                        canonical_id=item_canonical,
-                        source_url=source_url,
-                        title=resolved_title,
-                        channel=item_artist,
-                        duration_seconds=item_info.get("duration"),
-                    )
-                except Exception:  # noqa: BLE001 - metadata cache is best effort
-                    logger.exception(
-                        "Failed to cache metadata for playlist item %s:%s",
-                        playlist_id,
-                        position,
-                    )
-
-            duration = item_info.get("duration")
-            if duration is None:
-                duration = item.get("duration_seconds")
-            try:
-                duration_seconds = (
-                    int(duration) if duration is not None else None
-                )
-            except (TypeError, ValueError):
-                duration_seconds = None
-
-            try:
-                claim = await self.assets.claim_asset(
-                    self.db,
-                    self.storage,
-                    canonical_id=item_canonical,
-                    extractor_key=item_info.get("extractor_key") or "",
-                    source_url=source_url,
-                    title=resolved_title,
-                    duration_seconds=duration_seconds,
-                    options_hash=context.options_hash,
-                    format_selector=job.get("format_selector", ""),
-                    lease_seconds=self.settings.job_lease_seconds,
-                )
-            except Exception:  # noqa: BLE001 - DB failure fails only this item
-                logger.exception(
-                    "Asset claim failed for playlist item %s:%s",
-                    playlist_id,
-                    position,
-                )
-                message = "The media cache is temporarily unavailable."
-                failures.append(message)
-                await self._mark_item_failed(
-                    context,
-                    item,
-                    position=position,
-                    message=message,
-                    artist=item_artist,
-                    source_url=source_url,
-                    title=resolved_title,
-                )
-                await self._update_playlist_job_progress(
-                    job_id, position, total, successes
-                )
-                continue
-
-            if claim.cache_hit:
-                successes += 1
-                await self._mark_item_ready(
-                    context,
-                    item,
-                    position=position,
-                    asset_id=claim.asset.get("id"),
-                    successes=successes,
-                    artist=item_artist,
-                    source_url=source_url,
-                    title=resolved_title,
-                    album=item_album,
-                )
-                continue
-
-            if claim.wait:
-                await self.jobs.update_job(
-                    self.db, job_id, status="processing"
-                )
-                state, message = await self._await_asset(
-                    claim.asset.get("id"), cancel
-                )
-                if state == "ready":
-                    successes += 1
-                    await self._mark_item_ready(
-                        context,
-                        item,
-                        position=position,
-                        asset_id=claim.asset.get("id"),
-                        successes=successes,
-                        artist=item_artist,
-                        source_url=source_url,
-                        title=resolved_title,
-                        album=item_album,
-                    )
-                elif state == "cancelled":
-                    cancelled = True
-                    await self._mark_item_cancelled(playlist_id, position)
-                    await self._cancel_remaining_items(
-                        playlist_id, items[index + 1 :]
-                    )
-                    break
-                else:
-                    safe = self.ytdlp.redact_sensitive(message)[:500]
-                    failures.append(safe)
-                    await self._mark_item_failed(
-                        context,
-                        item,
-                        position=position,
-                        message=safe,
-                        artist=item_artist,
-                        source_url=source_url,
-                        title=resolved_title,
-                    )
-                    await self._update_playlist_job_progress(
-                        job_id, position, total, successes
-                    )
-                continue
-
-            progress_context = _PlaylistProgress(
-                total=total,
-                completed=successes,
+            entry_key = str(item.get("canonical_id") or "")
+            attempt = _PlaylistItemAttempt(
+                job=job,
+                context=context,
+                item=item,
                 position=position,
-                title=item_title,
+                item_title=item.get("title") or f"Item {position}",
+                item_channel=(
+                    str(
+                        item.get("channel")
+                        or entry_channels.get(entry_key, "")
+                        or channel
+                        or ""
+                    ).strip()
+                ),
+                thumbnail=flat_thumbnails.get(entry_key),
+                entry_music=entry_music.get(entry_key, {}),
             )
-            outcome = await self._download_claimed(
-                job,
-                claim.asset,
-                item_info,
-                item_canonical,
-                cancel,
-                playlist=progress_context,
+            result = await self._process_playlist_item(
+                attempt, cancel, successes
             )
-            if outcome.cancelled:
+            if result.status == "cancelled":
                 cancelled = True
-                await self._mark_item_cancelled(
-                    playlist_id, position, error=outcome.error
-                )
                 await self._cancel_remaining_items(
                     playlist_id, items[index + 1 :]
                 )
                 break
-            if outcome.asset_id:
+            if result.status == "ready":
                 successes += 1
-                await self._mark_item_ready(
-                    context,
-                    item,
-                    position=position,
-                    asset_id=outcome.asset_id,
-                    successes=successes,
-                    artist=outcome.artist or item_artist,
-                    source_url=source_url,
-                    title=outcome.title or resolved_title,
-                    album=outcome.album or item_album,
-                )
-            else:
-                message = (
-                    outcome.error or "The video could not be downloaded."
-                )
-                failures.append(message)
-                await self._mark_item_failed(
-                    context,
-                    item,
-                    position=position,
-                    message=message,
-                    artist=item_artist,
-                    source_url=source_url,
-                    title=resolved_title,
-                )
-                await self._update_playlist_job_progress(
-                    job_id, position, total, successes
-                )
+                continue
+            failures.append(result.message)
 
         if cancelled:
             await self._finish_playlist_status(
@@ -1020,6 +764,332 @@ class Worker:
             completed_at=datetime.now(timezone.utc),
         )
 
+    async def _process_playlist_item(
+        self,
+        attempt: _PlaylistItemAttempt,
+        cancel: threading.Event,
+        successes: int,
+    ) -> _PlaylistItemOutcome:
+        """Run one playlist item to a terminal state, retrying transient errors.
+
+        An item gets ``self.item_attempts`` attempts. Permanent failures (no
+        source URL, not a video, no stable identity) and cancellations stop the
+        retries immediately. Whatever happens, the item is recorded once, with
+        the last reason: one exhausted item never stops the run, and the number
+        of attempts never leaks into the number of list entries.
+        """
+        context = attempt.context
+        outcome = _PlaylistItemOutcome(status="failed")
+        for number in range(1, self.item_attempts + 1):
+            if cancel.is_set():
+                return await self._cancel_playlist_item(attempt)
+            await self._mark_item_downloading(attempt, successes)
+            try:
+                outcome = await self._attempt_playlist_item(
+                    attempt, cancel, successes
+                )
+            except self.ytdlp.DownloadCancelled:
+                return await self._cancel_playlist_item(attempt)
+            except _PermanentItemError as exc:
+                outcome = _PlaylistItemOutcome(
+                    status="failed",
+                    message=self.ytdlp.redact_sensitive(str(exc))[:500],
+                    retryable=False,
+                )
+            except self.ytdlp.DownloadError as exc:
+                outcome = _PlaylistItemOutcome(
+                    status="failed",
+                    message=self.ytdlp.redact_sensitive(exc.message)[:500],
+                )
+            except Exception:  # noqa: BLE001 - retry unexpected failures
+                logger.exception(
+                    "Playlist item %s:%s failed to download",
+                    context.playlist_id,
+                    attempt.position,
+                )
+                outcome = _PlaylistItemOutcome(
+                    status="failed",
+                    message="The download failed unexpectedly. Try again.",
+                )
+
+            if outcome.status == "cancelled":
+                return await self._cancel_playlist_item(
+                    attempt, error=outcome.message
+                )
+            if outcome.status == "ready":
+                await self._mark_item_ready(
+                    context,
+                    attempt.item,
+                    position=attempt.position,
+                    asset_id=outcome.asset_id,
+                    successes=successes + 1,
+                    artist=outcome.artist,
+                    source_url=outcome.source_url,
+                    title=outcome.title or attempt.item_title,
+                    album=outcome.album,
+                )
+                return outcome
+            if not outcome.retryable or number == self.item_attempts:
+                break
+            if not await self._sleep_unless_cancelled(
+                self._retry_delay(number), cancel
+            ):
+                return await self._cancel_playlist_item(attempt)
+
+        safe = self.ytdlp.redact_sensitive(outcome.message)[:500]
+        await self._mark_item_failed(
+            context,
+            attempt.item,
+            position=attempt.position,
+            message=safe,
+            artist=outcome.artist or attempt.item_channel,
+            source_url=(
+                outcome.source_url or attempt.item.get("source_url") or ""
+            ),
+            title=outcome.title or attempt.item_title,
+        )
+        await self._update_playlist_job_progress(
+            context.job_id, attempt.position, context.total, successes
+        )
+        return _PlaylistItemOutcome(status="failed", message=safe)
+
+    async def _attempt_playlist_item(
+        self,
+        attempt: _PlaylistItemAttempt,
+        cancel: threading.Event,
+        successes: int,
+    ) -> _PlaylistItemOutcome:
+        """Make exactly one attempt at downloading one playlist item."""
+        context = attempt.context
+        job = attempt.job
+        item = attempt.item
+        position = attempt.position
+        playlist_id = context.playlist_id
+
+        item_info = await self._resolve_playlist_item(
+            item,
+            cancel,
+            thumbnail=attempt.thumbnail,
+            channel=attempt.item_channel,
+        )
+        if cancel.is_set():
+            return _PlaylistItemOutcome(status="cancelled")
+
+        item_artist = str(
+            item_info.get("channel") or attempt.item_channel or ""
+        ).strip()
+        source_url = (
+            item_info.get("webpage_url") or item.get("source_url") or ""
+        )
+        music_info = {**item_info, **attempt.entry_music}
+        item_music = ytdlp_service.music_metadata(
+            music_info, fallback_artist=item_artist
+        )
+        item_artist = item_music["artist"] or item_artist
+        item_album = item_music["album"]
+        resolved_title = item_music["title"] or attempt.item_title
+
+        def ready(asset_id: Any, **fields: str) -> _PlaylistItemOutcome:
+            return _PlaylistItemOutcome(
+                status="ready",
+                asset_id=asset_id,
+                title=fields.get("title") or resolved_title,
+                artist=fields.get("artist") or item_artist,
+                album=fields.get("album") or item_album,
+                source_url=source_url,
+            )
+
+        def failed(
+            message: str, *, retryable: bool = True
+        ) -> _PlaylistItemOutcome:
+            return _PlaylistItemOutcome(
+                status="failed",
+                message=self.ytdlp.redact_sensitive(message)[:500],
+                retryable=retryable,
+                title=resolved_title,
+                artist=item_artist,
+                album=item_album,
+                source_url=source_url,
+            )
+
+        item_canonical = (item_info.get("canonical_id") or "").strip()
+        if not item_canonical:
+            try:
+                item_canonical = self.assets.canonical_id(
+                    item_info.get("extractor_key") or "",
+                    str(item_info.get("id") or ""),
+                )
+            except ValueError:
+                item_canonical = ""
+        if not item_canonical:
+            return failed(
+                "Could not determine a stable identity for this video.",
+                retryable=False,
+            )
+
+        if (
+            not item.get("canonical_id")
+            or not item.get("source_url")
+            or not item.get("title")
+        ):
+            try:
+                await self.playlists.update_item(
+                    self.db,
+                    playlist_id,
+                    position,
+                    status="downloading",
+                    canonical_id=item_canonical,
+                    source_url=source_url,
+                    title=resolved_title,
+                    channel=item_artist,
+                    duration_seconds=item_info.get("duration"),
+                )
+            except Exception:  # noqa: BLE001 - metadata cache is best effort
+                logger.exception(
+                    "Failed to cache metadata for playlist item %s:%s",
+                    playlist_id,
+                    position,
+                )
+
+        duration = item_info.get("duration")
+        if duration is None:
+            duration = item.get("duration_seconds")
+        try:
+            duration_seconds = int(duration) if duration is not None else None
+        except (TypeError, ValueError):
+            duration_seconds = None
+
+        try:
+            claim = await self.assets.claim_asset(
+                self.db,
+                self.storage,
+                canonical_id=item_canonical,
+                extractor_key=item_info.get("extractor_key") or "",
+                source_url=source_url,
+                title=resolved_title,
+                duration_seconds=duration_seconds,
+                options_hash=context.options_hash,
+                format_selector=job.get("format_selector", ""),
+                lease_seconds=self.settings.job_lease_seconds,
+            )
+        except Exception:  # noqa: BLE001 - DB failure is retried per item
+            logger.exception(
+                "Asset claim failed for playlist item %s:%s",
+                playlist_id,
+                position,
+            )
+            return failed("The media cache is temporarily unavailable.")
+
+        if claim.cache_hit:
+            return ready(claim.asset.get("id"))
+
+        if claim.wait:
+            await self.jobs.update_job(
+                self.db, context.job_id, status="processing"
+            )
+            state, message = await self._await_asset(
+                claim.asset.get("id"), cancel
+            )
+            if state == "ready":
+                return ready(claim.asset.get("id"))
+            if state == "cancelled":
+                return _PlaylistItemOutcome(status="cancelled")
+            return failed(message)
+
+        progress_context = _PlaylistProgress(
+            total=context.total,
+            completed=successes,
+            position=position,
+            title=attempt.item_title,
+        )
+        outcome = await self._download_claimed(
+            job,
+            claim.asset,
+            item_info,
+            item_canonical,
+            cancel,
+            playlist=progress_context,
+        )
+        if outcome.cancelled:
+            return _PlaylistItemOutcome(
+                status="cancelled", message=outcome.error
+            )
+        if outcome.asset_id:
+            return ready(
+                outcome.asset_id,
+                title=outcome.title,
+                artist=outcome.artist,
+                album=outcome.album,
+            )
+        return failed(outcome.error or "The video could not be downloaded.")
+
+    def _retry_delay(self, number: int) -> float:
+        """Backoff before the attempt after ``number``; short and capped."""
+        return min(
+            PLAYLIST_ITEM_MAX_BACKOFF,
+            self.item_retry_backoff * (2 ** max(0, number - 1)),
+        )
+
+    async def _sleep_unless_cancelled(
+        self, seconds: float, cancel: threading.Event
+    ) -> bool:
+        """Sleep up to ``seconds``, waking early on cancel; False if cancelled."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, float(seconds))
+        while True:
+            if cancel.is_set():
+                return False
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return True
+            await asyncio.sleep(min(self.poll_interval, remaining))
+
+    async def _mark_item_downloading(
+        self, attempt: _PlaylistItemAttempt, successes: int
+    ) -> None:
+        """Mark one item (and the playlist job) as downloading."""
+        context = attempt.context
+        total = max(0, int(context.total or 0))
+        progress = round(successes / total * 100, 2) if total else 0
+        try:
+            await self.jobs.update_job(
+                self.db,
+                context.job_id,
+                status="downloading",
+                item_index=attempt.position,
+                item_count=total,
+                current_item_title=attempt.item_title,
+                current_item_progress=0,
+                progress=progress,
+            )
+        except Exception:  # noqa: BLE001 - progress is best effort
+            logger.exception(
+                "Failed to mark playlist job %s downloading", context.job_id
+            )
+        try:
+            await self.playlists.update_item(
+                self.db,
+                context.playlist_id,
+                attempt.position,
+                status="downloading",
+                error="",
+            )
+        except Exception:  # noqa: BLE001 - item status is best effort
+            logger.exception(
+                "Failed to mark playlist item %s:%s downloading",
+                context.playlist_id,
+                attempt.position,
+            )
+
+    async def _cancel_playlist_item(
+        self, attempt: _PlaylistItemAttempt, *, error: str = ""
+    ) -> _PlaylistItemOutcome:
+        """Record one cancelled item and report it to the caller."""
+        await self._mark_item_cancelled(
+            attempt.context.playlist_id, attempt.position, error=error
+        )
+        return _PlaylistItemOutcome(status="cancelled")
+
     async def _resolve_playlist_item(
         self,
         item: dict[str, Any],
@@ -1052,8 +1122,8 @@ class Worker:
             }
 
         if not source_url:
-            raise self.ytdlp.DownloadError(
-                "This playlist item has no source URL.", code="item_failed"
+            raise _PermanentItemError(
+                "This playlist item has no source URL."
             )
 
         info = await asyncio.to_thread(
@@ -1062,8 +1132,8 @@ class Worker:
         if cancel.is_set():
             raise self.ytdlp.DownloadCancelled()
         if info.get("type") != "video":
-            raise self.ytdlp.DownloadError(
-                "This playlist item is not a video.", code="item_failed"
+            raise _PermanentItemError(
+                "This playlist item is not a video."
             )
         return info
 
