@@ -86,8 +86,9 @@ not improvised. If Bug B turns out to be a library-view or frontend problem, rep
   permanent failures (no source URL, not a video, no canonical id) fail on the first
   attempt; a cancelled item is never retried; the failure summary counts items, not
   attempts.
-- `backend/tests/v2/test_worker_playlists.py` (Bug B hypothesis 1): direct-download digest
-  equals the playlist item digest for the same intent.
+- `backend/tests/v2/test_downloads_api.py` (Bug B hypothesis 1): the stored hash of a
+  direct download equals the hash the playlist worker derives from the same
+  `format_selector`.
 - `backend/tests/integration/test_playlist_download_dedupe.py` (Bug B hypothesis 2),
   gated by `TEST_DATABASE_URL`: two consecutive playlist runs → one asset per track and
   one library row per track.
@@ -95,5 +96,32 @@ not improvised. If Bug B turns out to be a library-view or frontend problem, rep
 - Mutation check: collapse the retry to one attempt and confirm the retry tests fail, then
   revert.
 
-`TEST_DATABASE_URL` is unset in this environment and a throwaway PostgreSQL could not be
-started, so the integration test is reported as **not run**, not as passing.
+## Outcome
+
+Everything in Bug A is implemented. Bug B was investigated and **nothing was changed**:
+
+1. **Hypothesis 1 — disproved.** The two digests are byte-identical: the API hashes the
+   request (`payload.format`, `embed_subs`, `{"kind": "video"}`) and the playlist worker
+   hashes `parse_intent(job["format_selector"])` with the same `{"kind": "video"}` extra,
+   which round-trips through `encode_intent`. Pinned by the new API test and by
+   `test_playlist_success_downloads_every_item_and_links_assets`.
+2. **Hypothesis 2 — already handled.** `replace_items` keeps `playlist_items.job_id` for
+   an unchanged canonical id (`playlists.py:337`) and `record_playlist_item_job` updates
+   that row (`jobs.py:222-236`), so a re-run does not insert a second item job. The new
+   integration test asserts the whole run; it is **not run here** (`TEST_DATABASE_URL` is
+   unset and the guard refused a throwaway PostgreSQL container).
+3. **Hypothesis 3 — a real mismatch, not fixed.** `audio` and `mp3` are one music profile
+   in the UI (`frontend/src/lib/formats.ts:107` folds them) but two different
+   `options_hash` keys, so a legacy `audio` download and a new `mp3` download of the same
+   song can create two assets. They are genuinely different outputs (untouched source
+   stream vs. FFmpeg-extracted MP3 320), and re-keying a live shared cache invalidates
+   existing rows, so this needs an ADR, not a drive-by change.
+
+Residual duplication that is **not** an asset-cache bug, reported for a decision: the
+library view (`library.py:36-38`) lists every ready job that has a ready asset, so the
+same asset can appear once per job — one row for the `playlist_item` job and one for a
+direct download of the same song. Keeping those job rows is Bug A's decision (the
+frontend hides `playlist_item` rows). If the Library page must show an asset once, the fix
+belongs in `library.py` (exclude `kind = 'playlist_item'` or group by `asset_id`), outside
+the files this plan owns.
+
