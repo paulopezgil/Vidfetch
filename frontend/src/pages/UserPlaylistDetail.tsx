@@ -352,31 +352,37 @@ export default function UserPlaylistDetail() {
                   </p>
                 ) : null}
               </div>
-              {isOwner ? (
-                <Menu
-                  label={t("userPlaylist.options")}
-                  actions={[
-                    {
-                      id: "share",
-                      label: t("share.share"),
-                      icon: "share",
-                      onSelect: () => setShareOpen(true),
-                    },
-                    {
-                      id: "edit",
-                      label: t("common.editDetails"),
-                      icon: "edit",
-                      onSelect: () => setEditOpen(true),
-                    },
-                    {
-                      id: "delete",
-                      label: t("userPlaylist.delete"),
-                      icon: "delete",
-                      onSelect: () => setDeleteOpen(true),
-                    },
-                  ]}
-                />
-              ) : null}
+              {/* A member edits content and attributes; only the owner manages
+                  sharing and can delete the playlist for everybody. */}
+              <Menu
+                label={t("userPlaylist.options")}
+                actions={[
+                  ...(isOwner
+                    ? [
+                        {
+                          id: "share",
+                          label: t("share.share"),
+                          icon: "share",
+                          onSelect: () => setShareOpen(true),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "edit",
+                    label: t("common.editDetails"),
+                    icon: "edit",
+                    onSelect: () => setEditOpen(true),
+                  },
+                  {
+                    id: "delete",
+                    label: isOwner
+                      ? t("userPlaylist.delete")
+                      : t("userPlaylist.removeFromMine"),
+                    icon: "delete",
+                    onSelect: () => setDeleteOpen(true),
+                  },
+                ]}
+              />
             </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -384,15 +390,13 @@ export default function UserPlaylistDetail() {
                 <Icon name="play_arrow" className="text-[18px]" />
                 {t("common.play")}
               </Button>
-              {isOwner ? (
-                <Button
-                  variant="outlined"
-                  onClick={() => navigate(`/playlists/${detail.id}/add`)}
-                >
-                  <Icon name="playlist_add" className="text-[18px]" />
-                  {t("nav.addTracks")}
-                </Button>
-              ) : null}
+              <Button
+                variant="outlined"
+                onClick={() => navigate(`/playlists/${detail.id}/add`)}
+              >
+                <Icon name="playlist_add" className="text-[18px]" />
+                {t("nav.addTracks")}
+              </Button>
             </div>
           </div>
         </div>
@@ -409,7 +413,7 @@ export default function UserPlaylistDetail() {
                 queue={items}
                 reordering={reordering}
                 removing={removingId === track.id}
-                readOnly={!isOwner}
+                readOnly={false}
                 onMoveUp={() => void move(index, -1)}
                 onMoveDown={() => void move(index, 1)}
                 onRemove={() => void removeTrack(track)}
@@ -428,15 +432,13 @@ export default function UserPlaylistDetail() {
               : t("userPlaylist.emptyOtherBody")
           }
           action={
-            isOwner ? (
-              <Button
-                variant="outlined"
-                onClick={() => navigate(`/playlists/${detail.id}/add`)}
-              >
-                <Icon name="playlist_add" className="text-[18px]" />
-                {t("nav.addTracks")}
-              </Button>
-            ) : undefined
+            <Button
+              variant="outlined"
+              onClick={() => navigate(`/playlists/${detail.id}/add`)}
+            >
+              <Icon name="playlist_add" className="text-[18px]" />
+              {t("nav.addTracks")}
+            </Button>
           }
         />
       )}
@@ -467,26 +469,30 @@ export default function UserPlaylistDetail() {
         />
       ) : null}
 
-      {isOwner ? (
-        <ConfirmDialog
-          open={deleteOpen}
-          title={t("playlistDetail.confirmDeleteTitle")}
-          message={
-            <>
-              {t("playlistDetail.confirmDeletePrefix")}
-              <span className="font-medium text-on-surface">{detail.name}</span>
-              . {t("userPlaylist.confirmDeleteSuffix")}
-            </>
-          }
-          confirmLabel={
-            deleting ? t("userPlaylist.deleting") : t("common.delete")
-          }
-          onConfirm={() => void confirmDelete()}
-          onCancel={() => {
-            if (!deleting) setDeleteOpen(false);
-          }}
-        />
-      ) : null}
+      <ConfirmDialog
+        open={deleteOpen}
+        title={
+          isOwner
+            ? t("playlistDetail.confirmDeleteTitle")
+            : t("userPlaylist.confirmRemoveTitle")
+        }
+        message={
+          <>
+            {t("playlistDetail.confirmDeletePrefix")}
+            <span className="font-medium text-on-surface">{detail.name}</span>.
+            {isOwner
+              ? ` ${t("userPlaylist.confirmDeleteSuffix")}`
+              : ` ${t("userPlaylist.confirmRemoveBody")}`}
+          </>
+        }
+        confirmLabel={
+          deleting ? t("userPlaylist.deleting") : t("common.delete")
+        }
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => {
+          if (!deleting) setDeleteOpen(false);
+        }}
+      />
     </div>
   );
 }

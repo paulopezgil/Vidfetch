@@ -1,8 +1,9 @@
-"""Real-PostgreSQL tests for curated playlists and their ordered membership.
+"""Real-PostgreSQL tests for curated playlists and their ordered items.
 
 The ``(playlist_id, position)`` unique constraint is deferred, which is what
 lets a reorder rewrite every position in one transaction. These tests exercise
-that propaty, the visibility-aware counts, and concurrent membership changes.
+that property, the asset-backed item model (an item survives its adder leaving
+and depends on no user's library), and concurrent edits.
 """
 from __future__ import annotations
 
@@ -44,6 +45,31 @@ async def _seed_tracks(db, storage, *, owner, count, prefix):
         )
         track_ids.append(row["id"])
     return track_ids, canonical_ids
+
+
+async def _asset_ids(db, track_ids):
+    """Asset ids for the given library tracks, in the order requested."""
+    rows = await db.fetch(
+        f"select id, asset_id from {db.schema_sql}.user_tracks "
+        "where id = any($1::uuid[])",
+        list(track_ids),
+    )
+    by_track = {row["id"]: row["asset_id"] for row in rows}
+    return [by_track[track_id] for track_id in track_ids]
+
+
+async def _item_rows(db, playlist_id):
+    """Playlist items as ``(asset_id, position)``, in position order."""
+    rows = await db.fetch(
+        f"select asset_id, position from {db.schema_sql}.user_playlist_tracks "
+        "where playlist_id = $1 order by position",
+        playlist_id,
+    )
+    return [(row["asset_id"], row["position"]) for row in rows]
+
+
+async def _item_ids(db, playlist_id):
+    return [asset_id for asset_id, _ in await _item_rows(db, playlist_id)]
 
 
 def test_playlist_crud_soft_delete_and_membership_counts(db_run, media_storage):
@@ -98,44 +124,45 @@ def test_playlist_crud_soft_delete_and_membership_counts(db_run, media_storage):
             # Adding the same track twice is a no-op, not a duplicate row.
             await user_playlists.add_track(db, created["id"], owner["id"], track_ids[1])
 
-            assert await user_playlists.list_track_ids(db, created["id"]) == track_ids
-            detail, items = await user_playlists.get_playlist_with_tracks(
-                db, created["id"], owner["id"]
+            assets = await _asset_ids(db, track_ids)
+            assert await _item_ids(db, created["id"]) == assets
+            detail, items, is_owner = (
+                await user_playlists.get_accessible_playlist_with_tracks(
+                    db, created["id"], owner["id"]
+                )
             )
+            assert is_owner is True
             assert detail["track_count"] == 2
-            assert [item["id"] for item in items] == track_ids
+            assert [item["asset_id"] for item in items] == assets
+            # Items are playable without any download job of the viewer's.
+            assert all(item["job_id"] is None for item in items)
 
-            # Hiding a track's only ready job drops it from the count and the
-            # detail view but keeps the membership row.
+            # Hiding the song from the owner's library must NOT touch the
+            # playlist: the item is asset-backed (docs/adr/0001).
             jobs_rows = await db.fetch(
                 f"select id, asset_id from {db.schema_sql}.download_jobs "
                 "where user_id = $1 order by created_at",
                 owner["id"],
             )
             await library.hide_library_item(db, owner["id"], jobs_rows[0]["id"])
-            assert len(await user_playlists.list_track_ids(db, created["id"])) == 2
-            detail, items = await user_playlists.get_playlist_with_tracks(
-                db, created["id"], owner["id"]
+            assert await _item_ids(db, created["id"]) == assets
+            detail, items, _ = (
+                await user_playlists.get_accessible_playlist_with_tracks(
+                    db, created["id"], owner["id"]
+                )
             )
-            assert detail["track_count"] == 1
-            assert [item["id"] for item in items] == [track_ids[1]]
+            assert detail["track_count"] == 2
+            assert [item["asset_id"] for item in items] == assets
 
-            # Removing the visible track compacts positions to 0..n-1.
+            # Removing an item compacts positions to 0..n-1.
+            item_ids = await user_playlists.list_item_ids(db, created["id"])
             assert await user_playlists.remove_track(
-                db, created["id"], owner["id"], track_ids[1]
+                db, created["id"], owner["id"], item_ids[1]
             )
             assert not await user_playlists.remove_track(
-                db, created["id"], owner["id"], track_ids[1]
+                db, created["id"], owner["id"], item_ids[1]
             )
-            remaining = await db.fetch(
-                f"select user_track_id, position from "
-                f"{db.schema_sql}.user_playlist_tracks "
-                "where playlist_id = $1 order by position",
-                created["id"],
-            )
-            assert [(row["user_track_id"], row["position"]) for row in remaining] == [
-                (track_ids[0], 0)
-            ]
+            assert await _item_rows(db, created["id"]) == [(assets[0], 0)]
 
             # Soft delete keeps the row (and memberships) for audit.
             assert await user_playlists.delete_user_playlist(
@@ -187,25 +214,21 @@ def test_reorder_rewrites_positions_under_the_deferred_constraint(
                 await user_playlists.add_track(
                     db, playlist["id"], owner["id"], track_id
                 )
-            assert await user_playlists.list_track_ids(db, playlist["id"]) == track_ids
+            assets = await _asset_ids(db, track_ids)
+            assert await _item_ids(db, playlist["id"]) == assets
 
-            reversed_ids = list(reversed(track_ids))
+            item_ids = await user_playlists.list_item_ids(db, playlist["id"])
+            reversed_ids = list(reversed(item_ids))
             await user_playlists.reorder_tracks(
                 db, playlist["id"], owner["id"], reversed_ids
             )
             assert (
-                await user_playlists.list_track_ids(db, playlist["id"])
+                await user_playlists.list_item_ids(db, playlist["id"])
                 == reversed_ids
             )
-            positions = await db.fetch(
-                f"select user_track_id, position from "
-                f"{db.schema_sql}.user_playlist_tracks "
-                "where playlist_id = $1 order by position",
-                playlist["id"],
+            assert await _item_rows(db, playlist["id"]) == list(
+                zip(reversed(assets), range(len(assets)))
             )
-            assert [(row["user_track_id"], row["position"]) for row in positions] == [
-                (track_id, index) for index, track_id in enumerate(reversed_ids)
-            ]
 
             # A non-permutation (missing, extra, or duplicated ids) is refused
             # before anything is written.
@@ -220,7 +243,7 @@ def test_reorder_rewrites_positions_under_the_deferred_constraint(
                         db, playlist["id"], owner["id"], invalid
                     )
             assert (
-                await user_playlists.list_track_ids(db, playlist["id"])
+                await user_playlists.list_item_ids(db, playlist["id"])
                 == reversed_ids
             )
 
@@ -266,7 +289,7 @@ def test_add_track_requires_a_visible_owned_track(db_run, media_storage):
                 await user_playlists.add_track(
                     db, playlist["id"], owner["id"], owner_tracks[0]
                 )
-            assert await user_playlists.list_track_ids(db, playlist["id"]) == []
+            assert await user_playlists.list_item_ids(db, playlist["id"]) == []
 
             # A playlist owned by somebody else is not addressable.
             with pytest.raises(user_playlists.UserPlaylistNotFoundError):
@@ -306,12 +329,9 @@ def test_concurrent_membership_changes_serialize_on_the_playlist_lock(
                     second, playlist["id"], owner["id"], track_ids[0]
                 ),
             )
-            rows = await db.fetch(
-                f"select user_track_id from {db.schema_sql}.user_playlist_tracks "
-                "where playlist_id = $1",
-                playlist["id"],
+            assert await _item_ids(db, playlist["id"]) == await _asset_ids(
+                db, track_ids[:1]
             )
-            assert [row["user_track_id"] for row in rows] == [track_ids[0]]
 
             for track_id in track_ids[1:]:
                 await user_playlists.add_track(
@@ -320,7 +340,8 @@ def test_concurrent_membership_changes_serialize_on_the_playlist_lock(
 
             # Concurrent reorders serialize on the playlist row lock; the
             # deferred position constraint is satisfied at each commit.
-            target = [track_ids[2], track_ids[0], track_ids[1]]
+            item_ids = await user_playlists.list_item_ids(db, playlist["id"])
+            target = [item_ids[2], item_ids[0], item_ids[1]]
             await asyncio.gather(
                 user_playlists.reorder_tracks(
                     db, playlist["id"], owner["id"], target
@@ -329,7 +350,7 @@ def test_concurrent_membership_changes_serialize_on_the_playlist_lock(
                     second, playlist["id"], owner["id"], target
                 ),
             )
-            assert await user_playlists.list_track_ids(db, playlist["id"]) == target
+            assert await user_playlists.list_item_ids(db, playlist["id"]) == target
             positions = await db.fetch(
                 f"select position from {db.schema_sql}.user_playlist_tracks "
                 "where playlist_id = $1 order by position",
@@ -356,6 +377,8 @@ def test_deferred_position_constraint_is_checked_at_commit(db_run, media_storage
                 db, owner["id"], name="Deferred"
             )
 
+            assets = await _asset_ids(db, track_ids)
+
             # Two rows at the same position are accepted inside the
             # transaction and rejected when it commits: this is exactly the
             # property reorder relies on.
@@ -363,17 +386,17 @@ def test_deferred_position_constraint_is_checked_at_commit(db_run, media_storage
                 async with db.transaction() as connection:
                     await connection.execute(
                         f"insert into {db.schema_sql}.user_playlist_tracks "
-                        "(playlist_id, user_track_id, position) "
+                        "(playlist_id, asset_id, position) "
                         "values ($1, $2, 0)",
                         playlist["id"],
-                        track_ids[0],
+                        assets[0],
                     )
                     await connection.execute(
                         f"insert into {db.schema_sql}.user_playlist_tracks "
-                        "(playlist_id, user_track_id, position) "
+                        "(playlist_id, asset_id, position) "
                         "values ($1, $2, 0)",
                         playlist["id"],
-                        track_ids[1],
+                        assets[1],
                     )
 
             rows = await db.fetch(
@@ -395,9 +418,7 @@ def test_deferred_position_constraint_is_checked_at_commit(db_run, media_storage
                         playlist["id"],
                     )
                     raise RuntimeError("rollback")
-            assert await user_playlists.list_track_ids(db, playlist["id"]) == [
-                track_ids[0]
-            ]
+            assert await _item_ids(db, playlist["id"]) == [assets[0]]
         finally:
             await cleanup_test_data(
                 db, profiles=[owner], canonical_ids=canonical_ids

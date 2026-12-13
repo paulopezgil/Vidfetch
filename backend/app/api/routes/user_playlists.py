@@ -151,13 +151,9 @@ def _track_out(
     settings: Settings,
     viewer_id: UUID,
     row: dict,
-    *,
-    cover_user_id: UUID | None = None,
 ) -> TrackOut:
     data = dict(row)
-    data["cover_url"] = _cover_url(
-        settings, cover_user_id or viewer_id, data
-    )
+    data["cover_url"] = _cover_url(settings, viewer_id, data)
     data["thumbnail_url"] = _thumbnail_url(settings, viewer_id, data)
     return TrackOut.model_validate(data)
 
@@ -167,30 +163,19 @@ def _detail_out(
     viewer_id: UUID,
     playlist: dict,
     items: list[dict],
-    *,
-    cover_user_id: UUID | None = None,
 ) -> UserPlaylistDetailOut:
     # Derive the count from the tracks that survived the visibility filter so
     # a detail response can never advertise more tracks than it contains (the
     # count and membership are separate queries and may straddle a change).
     #
-    # A shared viewer reads the owner's tracks: cover tokens must name the
-    # owner because ``/api/covers/{id}`` resolves the stored cover by the
-    # token's user, while thumbnail tokens can stay bound to the viewer.
+    # Items are asset-backed and carry no uploaded cover, so artwork comes from
+    # the playlist portrait and the asset thumbnail, both signed for the viewer.
     return UserPlaylistDetailOut.model_validate(
         {
             **playlist,
             "track_count": len(items),
             "cover_url": _playlist_cover_url(settings, playlist),
-            "items": [
-                _track_out(
-                    settings,
-                    viewer_id,
-                    row,
-                    cover_user_id=cover_user_id,
-                )
-                for row in items
-            ],
+            "items": [_track_out(settings, viewer_id, row) for row in items],
         }
     )
 
@@ -296,13 +281,7 @@ async def get_user_playlist(
     if result is None:
         raise _playlist_not_found()
     playlist, items, _is_owner = result
-    return _detail_out(
-        settings,
-        profile.id,
-        playlist,
-        items,
-        cover_user_id=playlist["user_id"],
-    )
+    return _detail_out(settings, profile.id, playlist, items)
 
 
 @router.patch("/{playlist_id}", response_model=UserPlaylistOut)
@@ -313,7 +292,7 @@ async def update_user_playlist(
     settings: Settings = Depends(get_settings),
     db: Database | None = Depends(get_db),
 ) -> UserPlaylistOut:
-    """Update only the provided fields on the caller's playlist."""
+    """Update attributes of a playlist the caller owns or shares."""
     if db is None:
         raise _unavailable()
     fields = payload.model_dump(exclude_unset=True)
@@ -338,11 +317,14 @@ async def delete_user_playlist(
     profile: ProfileOut = Depends(require_approved),
     db: Database | None = Depends(get_db),
 ) -> Response:
-    """Soft-delete one of the caller's playlists."""
+    """Remove the playlist for the caller and nobody else.
+
+    The owner deletes it for everyone; a member only stops seeing it.
+    """
     if db is None:
         raise _unavailable()
     try:
-        deleted = await user_playlists.delete_user_playlist(
+        deleted = await user_playlists.remove_playlist_for_viewer(
             db, playlist_id, profile.id
         )
     except DB_UNAVAILABLE as exc:
@@ -362,14 +344,14 @@ async def add_playlist_track(
     settings: Settings = Depends(get_settings),
     db: Database | None = Depends(get_db),
 ) -> UserPlaylistDetailOut:
-    """Append one of the caller's visible tracks (idempotent)."""
+    """Append one of the caller's tracks; owners and members alike (idempotent)."""
     if db is None:
         raise _unavailable()
     try:
         await user_playlists.add_track(
             db, playlist_id, profile.id, payload.track_id
         )
-        result = await user_playlists.get_playlist_with_tracks(
+        result = await user_playlists.get_accessible_playlist_with_tracks(
             db, playlist_id, profile.id
         )
     except user_playlists.UserPlaylistNotFoundError as exc:
@@ -382,7 +364,7 @@ async def add_playlist_track(
         raise _unavailable() from exc
     if result is None:  # pragma: no cover - the playlist was just locked
         raise _playlist_not_found()
-    playlist, items = result
+    playlist, items, _is_owner = result
     return _detail_out(settings, profile.id, playlist, items)
 
 
@@ -403,7 +385,7 @@ async def reorder_playlist_tracks(
         await user_playlists.reorder_tracks(
             db, playlist_id, profile.id, payload.track_ids
         )
-        result = await user_playlists.get_playlist_with_tracks(
+        result = await user_playlists.get_accessible_playlist_with_tracks(
             db, playlist_id, profile.id
         )
     except user_playlists.InvalidTrackOrderError as exc:
@@ -416,26 +398,26 @@ async def reorder_playlist_tracks(
         raise _unavailable() from exc
     if result is None:  # pragma: no cover - the playlist was just locked
         raise _playlist_not_found()
-    playlist, items = result
+    playlist, items, _is_owner = result
     return _detail_out(settings, profile.id, playlist, items)
 
 
 @router.delete(
-    "/{playlist_id}/tracks/{track_id}",
+    "/{playlist_id}/tracks/{item_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def remove_playlist_track(
     playlist_id: UUID,
-    track_id: UUID,
+    item_id: UUID,
     profile: ProfileOut = Depends(require_approved),
     db: Database | None = Depends(get_db),
 ) -> Response:
-    """Remove a track and compact the remaining positions."""
+    """Remove one item; owners and members alike."""
     if db is None:
         raise _unavailable()
     try:
         removed = await user_playlists.remove_track(
-            db, playlist_id, profile.id, track_id
+            db, playlist_id, profile.id, item_id
         )
     except user_playlists.UserPlaylistNotFoundError as exc:
         raise _playlist_not_found() from exc
@@ -540,7 +522,7 @@ async def upload_playlist_cover(
     db: Database | None = Depends(get_db),
     storage: Storage = Depends(get_storage),
 ) -> CoverOut:
-    """Store a validated portrait image for the caller's playlist."""
+    """Store a validated portrait image; owners and members alike."""
     if db is None:
         raise _unavailable()
     try:
@@ -582,7 +564,7 @@ async def delete_playlist_cover(
     db: Database | None = Depends(get_db),
     storage: Storage = Depends(get_storage),
 ) -> Response:
-    """Remove the caller's playlist portrait and its stored file."""
+    """Remove a playlist portrait and its stored file."""
     if db is None:
         raise _unavailable()
     try:

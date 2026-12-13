@@ -281,7 +281,9 @@ class TrackOut(_ORMModel):
 
     id: UUID
     asset_id: UUID
-    job_id: UUID
+    # Null for a playlist item the viewer never downloaded: its asset is
+    # playable without any download job of theirs (docs/adr/0001).
+    job_id: UUID | None = None
     canonical_id: str = ""
     title: str = ""
     artist: str = ""
