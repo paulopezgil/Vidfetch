@@ -17,6 +17,15 @@ python3 -m pytest backend/tests -q
 echo "==> Lint"
 ruff check backend
 
+echo "==> Frontend tests"
+(
+  cd frontend
+  if ! command -v npm >/dev/null 2>&1; then
+    export PATH="/usr/share/nodejs/corepack/shims:$PATH"
+  fi
+  npm test
+)
+
 echo "==> Frontend build"
 (
   cd frontend
