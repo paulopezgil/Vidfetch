@@ -49,6 +49,19 @@ each item gets exactly one attempt:
    to `failures` so `_failure_summary` still reports "N of M items failed", and
    `playlist_items.error` keeps the last reason. The `playlist_item` job row is still
    recorded; hiding it from the list is the frontend's job (Bug B keeps this under review).
+8. **The attempt budget must bound item latency, not multiply a wait.** A `claim_asset`
+   `wait` outcome means a *sibling job* holds the lease on the asset, and `_await_asset`
+   blocks for the whole `wait_timeout` (up to `MAX_WAIT_SECONDS` / `job_lease_seconds`,
+   300 s with the default lease). Treating that failure as transient made every retry
+   re-enter the same wait on the same in-flight asset, so one item could hold a worker
+   slot for ~5 × 300 s where the old single-attempt loop spent at most one timeout.
+   **Choice: a wait failure is not retryable** (`retryable=False`), so an item waits once
+   and a sibling that never readies fails the item on the first attempt with the existing
+   "Timed out waiting for an existing download of this video." reason. Rejected
+   alternative: keep the retry and give each item a wall-clock deadline — extra state for
+   the same outcome, and it still re-enters a wait it cannot influence. This changes only
+   the wait branch: `ytdlp` errors and unexpected exceptions remain transient and keep
+   their 5 attempts.
 
 Retry counts stay per item: the *asset* row is the one from the first claim, so a retry
 re-claims the same `(canonical_id, options_hash)` row instead of creating a second one.
@@ -85,16 +98,21 @@ not improvised. If Bug B turns out to be a library-view or frontend problem, rep
   single `playlist_item` row; transient failures recover before the budget is spent;
   permanent failures (no source URL, not a video, no canonical id) fail on the first
   attempt; a cancelled item is never retried; the failure summary counts items, not
-  attempts.
+  attempts; a `claim.wait` item waits for a sibling job and then links its ready asset;
+  a sibling that never readies is claimed and waited for **once**; a cancel set *during*
+  the backoff sleep stops the item promptly.
 - `backend/tests/v2/test_downloads_api.py` (Bug B hypothesis 1): the stored hash of a
   direct download equals the hash the playlist worker derives from the same
   `format_selector`.
 - `backend/tests/integration/test_playlist_download_dedupe.py` (Bug B hypothesis 2),
   gated by `TEST_DATABASE_URL`: two consecutive playlist runs → one asset per track and
-  one library row per track.
+  one library row per track; and an item that fails once then succeeds → exactly one
+  `media_assets` row for its `(canonical_id, options_hash)`, re-claimed in place with
+  `attempts = 2`.
 - `python3 -m pytest backend/tests -q`, `ruff check backend`.
-- Mutation check: collapse the retry to one attempt and confirm the retry tests fail, then
-  revert.
+- Mutation check: three mutations, each reverted — make the sibling-asset wait retryable
+  again; replace `_sleep_unless_cancelled` with a plain `asyncio.sleep`; claim a derived
+  asset key on the retry.
 
 ## Outcome
 
@@ -107,9 +125,9 @@ Everything in Bug A is implemented. Bug B was investigated and **nothing was cha
    `test_playlist_success_downloads_every_item_and_links_assets`.
 2. **Hypothesis 2 — already handled.** `replace_items` keeps `playlist_items.job_id` for
    an unchanged canonical id (`playlists.py:337`) and `record_playlist_item_job` updates
-   that row (`jobs.py:222-236`), so a re-run does not insert a second item job. The new
-   integration test asserts the whole run; it is **not run here** (`TEST_DATABASE_URL` is
-   unset and the guard refused a throwaway PostgreSQL container).
+   that row (`jobs.py:222-236`), so a re-run does not insert a second item job. The
+   integration test asserts the whole run and **now runs** against the throwaway
+   PostgreSQL 16 on `127.0.0.1:54322` (see Evidence).
 3. **Hypothesis 3 — a real mismatch, not fixed.** `audio` and `mp3` are one music profile
    in the UI (`frontend/src/lib/formats.ts:107` folds them) but two different
    `options_hash` keys, so a legacy `audio` download and a new `mp3` download of the same
@@ -125,3 +143,73 @@ frontend hides `playlist_item` rows). If the Library page must show an asset onc
 belongs in `library.py` (exclude `kind = 'playlist_item'` or group by `asset_id`), outside
 the files this plan owns.
 
+
+## Review round 1 — follow-up
+
+The adversarial review passed the branch and raised one behavioural risk plus four
+test/report gaps. All five are closed:
+
+1. **Retry budget multiplied a wait** — fixed: a `claim.wait` failure is now
+   non-retryable (Approach item 8), so one item waits at most one `wait_timeout`
+   instead of up to five. Pinned by
+   `test_waiting_for_a_sibling_asset_that_never_readies_is_not_retried`.
+2. **The "retry re-claims the same asset row" unit assertion was fake-bound** — the
+   assertion at `test_worker_playlists.py` could not fail because the fake caches one row
+   per canonical id. The behaviour is now pinned where it is real:
+   `test_a_retried_item_reuses_the_same_asset_row` in
+   `backend/tests/integration/test_playlist_download_dedupe.py`, against
+   `assets.claim_asset`'s SQL.
+3. **Cancelling during the backoff sleep** — the old test set the event before the
+   failing download returned, so a plain `asyncio.sleep` would have passed too. The new
+   `test_cancel_during_the_retry_sleep_stops_the_item_promptly` arms the cancel from a
+   timer that fires *inside* the sleep and bounds the elapsed time.
+4. **The `claim.wait` branch had no test** — the fake now returns a wait outcome
+   (`PlaylistAssets(waiting_canonicals=..., sibling_ready_after_polls=...)`), and
+   `test_item_takes_the_ready_asset_when_another_job_is_fetching_it` covers
+   "another job is fetching this asset → the item waits, then takes the ready asset".
+   Both the wait-then-ready and the wait-timeout paths of `worker.py`'s wait branch are
+   now exercised.
+5. **The Outcome section had no evidence** — recorded in Evidence below, and
+   `docs/IMPLEMENTATION_STATUS.md` no longer claims playlist-item retry job creation is
+   outstanding.
+
+## Evidence
+
+Throwaway PostgreSQL 16 on `127.0.0.1:54322/vidfetch_test` with `db/migrations`
+already applied (11 tables: `admin_audit_log`, `auth_sessions`, `download_jobs`,
+`media_assets`, `playlist_items`, `playlists`, `profiles`, `user_playlist_shares`,
+`user_playlist_tracks`, `user_playlists`, `user_tracks`).
+
+```
+$ env -u LD_LIBRARY_PATH python3 -m pytest backend/tests -q
+939 passed, 71 skipped in 29.27s
+
+$ env -u LD_LIBRARY_PATH TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:54322/vidfetch_test python3 -m pytest backend/tests -q
+1010 passed in 29.46s
+
+$ env -u LD_LIBRARY_PATH .venv/bin/ruff check backend
+All checks passed!
+```
+
+(`ruff` is not importable by the system `python3`, so the repo venv's binary is the
+`ruff check backend` of `AGENTS.md`.)
+
+Mutation checks, each applied, observed, and reverted (`git diff` clean afterwards):
+
+```
+# 1. sibling-asset wait retryable again: failed(message, retryable=False) -> failed(message)
+$ env -u LD_LIBRARY_PATH python3 -m pytest backend/tests/v2/test_worker_playlists.py -q -k never_readies
+E       assert 5 == 1
+1 failed, 22 deselected in 8.14s
+
+# 2. _sleep_unless_cancelled replaced by `await asyncio.sleep(seconds)`
+$ env -u LD_LIBRARY_PATH python3 -m pytest backend/tests/v2/test_worker_playlists.py -q -k cancel_during_the_retry_sleep
+E       assert 30.031888988996798 < 5.0
+1 failed, 22 deselected in 30.76s
+
+# 3. claim a derived canonical key (`-retry`) on the second attempt of an item
+$ env -u LD_LIBRARY_PATH TEST_DATABASE_URL=postgresql://test:test@127.0.0.1:54322/vidfetch_test \
+    python3 -m pytest backend/tests/integration/test_playlist_download_dedupe.py -q -k retried_item
+E       AssertionError: assert 'failed' == 'ready'
+1 failed, 2 deselected in 0.34s
+```
