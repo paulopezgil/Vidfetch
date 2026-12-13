@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MediaToken, Track } from "../types/v2";
 import {
+  HAVE_METADATA,
+  HAVE_NOTHING,
+  type PlayableElement,
+} from "./mediaElement";
+import {
   canSwap,
   isExpired,
   nextIndex,
@@ -41,6 +46,23 @@ function makeToken(overrides: Partial<MediaToken> = {}): MediaToken {
     thumbnail_url: null,
     expires_at: "2026-01-01T00:15:00Z",
     expires_in: 900,
+    ...overrides,
+  };
+}
+
+/** Idle prefetched element, as the swap decision sees it. */
+function readyElement(
+  overrides: Partial<PlayableElement> = {},
+): PlayableElement {
+  return {
+    src: "https://api.test/api/media/asset-2?token=signed",
+    currentTime: 0,
+    paused: true,
+    ended: false,
+    readyState: HAVE_METADATA,
+    error: null,
+    play: async () => {},
+    pause: () => {},
     ...overrides,
   };
 }
@@ -205,22 +227,94 @@ describe("canSwap", () => {
   const now = Date.parse("2026-01-01T00:00:00Z");
 
   it("swaps a prefetch that covers the target track", () => {
-    expect(canSwap({ index: 1, expiresAt: now + 60_000 }, 1, now)).toBe(true);
+    expect(
+      canSwap(
+        { index: 1, expiresAt: now + 60_000, element: readyElement() },
+        1,
+        now,
+      ),
+    ).toBe(true);
   });
 
   it("never swaps a prefetch of another track", () => {
-    expect(canSwap({ index: 1, expiresAt: now + 60_000 }, 2, now)).toBe(false);
+    expect(
+      canSwap(
+        { index: 1, expiresAt: now + 60_000, element: readyElement() },
+        2,
+        now,
+      ),
+    ).toBe(false);
   });
 
   it("never swaps a prefetch whose source is past its expiry margin", () => {
     // The token dies in 5 s: still valid for the API, unusable for a swap.
-    expect(canSwap({ index: 1, expiresAt: now + 5_000 }, 1, now)).toBe(false);
+    expect(
+      canSwap(
+        { index: 1, expiresAt: now + 5_000, element: readyElement() },
+        1,
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it("never swaps a prefetched element that failed to load", () => {
+    // The idle element's own `error` event is filtered out as inactive, so the
+    // track boundary is the only place this can be noticed.
+    expect(
+      canSwap(
+        {
+          index: 1,
+          expiresAt: now + 60_000,
+          element: readyElement({ error: { code: 4 } }),
+        },
+        1,
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it("never swaps a prefetched element that never loaded", () => {
+    expect(
+      canSwap(
+        {
+          index: 1,
+          expiresAt: now + 60_000,
+          element: readyElement({ readyState: HAVE_NOTHING }),
+        },
+        1,
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it("never swaps a prefetched element without a source", () => {
+    expect(
+      canSwap(
+        {
+          index: 1,
+          expiresAt: now + 60_000,
+          element: readyElement({ src: "" }),
+        },
+        1,
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it("never swaps a prefetch whose element is already gone", () => {
+    expect(
+      canSwap({ index: 1, expiresAt: now + 60_000, element: null }, 1, now),
+    ).toBe(false);
   });
 
   it("has nothing to swap without a prefetch or a target", () => {
     expect(canSwap(null, 1, now)).toBe(false);
-    expect(canSwap({ index: 1, expiresAt: now + 60_000 }, null, now)).toBe(
-      false,
-    );
+    expect(
+      canSwap(
+        { index: 1, expiresAt: now + 60_000, element: readyElement() },
+        null,
+        now,
+      ),
+    ).toBe(false);
   });
 });

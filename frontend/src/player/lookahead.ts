@@ -1,5 +1,10 @@
 import type { MediaToken, Track } from "../types/v2";
 import { resolveApiUrl } from "../lib/api";
+import {
+  EXPIRY_MARGIN_MS,
+  sourceProblem,
+  type PlayableElement,
+} from "./mediaElement";
 
 /** Everything the player needs to start a source without another request. */
 export interface ResolvedSource {
@@ -51,7 +56,7 @@ export function isExpired(
   expiresAt: number,
   now: number = Date.now(),
 ): boolean {
-  return expiresAt === 0 || now >= expiresAt - 5_000;
+  return expiresAt === 0 || now >= expiresAt - EXPIRY_MARGIN_MS;
 }
 
 /**
@@ -69,6 +74,14 @@ export function shouldPrefetch(remainingSeconds: number): boolean {
 export interface PrefetchHandle {
   index: number;
   expiresAt: number;
+  /**
+   * The idle element already holding the source.
+   *
+   * Required on purpose: a caller that cannot say whether the element actually
+   * loaded must not be allowed to claim a swap, or a prefetch that never
+   * buffered is promoted at the track boundary and stays silent.
+   */
+  element: PlayableElement | null;
 }
 
 /**
@@ -76,7 +89,10 @@ export interface PrefetchHandle {
  *
  * The expiry is part of the decision, not a detail of the swap: a prefetched
  * signed URL that is already past its margin must never be assigned, or the
- * track would start and fail mid-play.
+ * track would start and fail mid-play. The element's own readiness is part of
+ * it for the same reason — the idle element's `error` and `pause` events are
+ * filtered out as inactive, so a prefetch that never loaded looks healthy until
+ * it is swapped in and stays silent.
  */
 export function canSwap(
   prefetch: PrefetchHandle | null,
@@ -84,7 +100,13 @@ export function canSwap(
   now: number = Date.now(),
 ): boolean {
   if (!prefetch || targetIndex === null) return false;
-  return prefetch.index === targetIndex && !isExpired(prefetch.expiresAt, now);
+  if (prefetch.index !== targetIndex) return false;
+  if (isExpired(prefetch.expiresAt, now)) return false;
+  if (!prefetch.element) return false;
+  return (
+    sourceProblem(prefetch.element, { expiresAt: prefetch.expiresAt, now }) ===
+    "none"
+  );
 }
 
 /**
