@@ -229,6 +229,40 @@ loaded must not be allowed to claim a swap.
   decision.position)`, `"resume"` → `startAndPublish`, otherwise just
   `setPlaying(decision.playing)`.
 
+## Round 1 review corrections
+
+The adversary review found the pure modules right and the provider driving them wrong.
+Things above that the branch now does differently, and why:
+
+- **A start straight after `load()` is not a resume.** `load()` resets `readyState` to
+  `HAVE_NOTHING`, so `sourceProblem`'s `"unloaded"` reason refused every ordinary start
+  (`playTrack`, the slow `advance`, `previous`, every repair reload). `startFreshPlayback`
+  is the entry point for that site and judges only the problems a load cannot fix;
+  `startPlayback` keeps the strict check for resuming an element that should already be
+  loaded. Both are decided in `mediaElement.ts` and pinned by tests.
+- **The retry cap is explicit, not implicit.** `repairFor(outcome, budget)` takes a
+  `RepairBudget { repairs, reloads }` and returns `"give-up"` past `MAX_REPAIRS = 2` or
+  `MAX_RELOADS = 1`. `recoveryFor` folds that with the user's intent; the provider only
+  executes it. The `canplay` handler that reset the counter on every load — which made the
+  reload → fail → reload loop unbounded — is gone, and the counters reset only in
+  `togglePlay`, `playTrack`, `advance`, `previous`, the swap and the resume effect.
+- **`swapPlayback` is gone.** The provider's `detach()` already pauses the outgoing
+  element and drops its source, so the pure pause was a second owner of "silence the
+  outgoing" pinning a call shape the provider never performed. The swap now re-points
+  `mediaRef`, detaches the outgoing, and hands the incoming element to the shared
+  `startAndPublish` path, so a stalled swap gets the same bounded repair as any start.
+- **"playing" is published from the element, never from the event.** The `play` listener
+  publishes `isProducingAudio(element)`, so the swap can no longer tell the OS "playing"
+  at position 0 before anything is audible.
+- **Intent is explicit.** `intentRef` records what the user asked for, separately from
+  what the element proved. A provisional pause while a source loads, the pause an element
+  fires when it reaches its end, and a failed start are not requests for silence;
+  `recoveryFor` and `loadSource` consult the intent, so a pause during a pending `play()`
+  is never undone.
+- **The buttons use the tested policy.** `togglePlay` and `playTrack` call the same
+  `reconcileNow` helper as the resume effect, so `reconcilePlayback`'s three-way rule is
+  the only copy.
+
 ## Test-first order for the Builder
 
 The decisions are pure and the element handles are injected, so all of this runs in the
@@ -283,13 +317,20 @@ boundary** (this also crosses the 900 s media-token lifetime on a long item):
    audio from the position the bar shows.
 3. **Unlock and compare.** Unlock: the bar's title, play/pause icon, position and duration
    match the audio that is playing (or the paused state you are actually in).
-4. **The play button alone recovers.** Force the broken state (kill the network, or let a
-   token expire while frozen), then press play once without touching stop: the track
-   reloads at the position you were at and starts.
+4. **The play button alone recovers.** Let a signed token expire while the page is
+   frozen, then press play once without touching stop: the track reloads at the position
+   you were at and starts. (Do *not* test this by killing the network: a killed network
+   makes the reload impossible unless an offline copy exists, so it can only pass by
+   accident.)
 5. **Both advance paths.** Verify a playlist advance *and* a single track ending behave
    the same way (single track: the bar stops at the end, paused, at the end position).
 6. **No regression from #11.** Lock-screen next/previous/seek still drive the app, and
    skipping from the lock screen still prefetches the following song.
+7. **The repair is not hammering the API.** With the screen off across several track
+   boundaries, watch the backend access log (or the network panel of a connected
+   debugger): `/api/media/{asset}/token` is requested about once per track boundary plus
+   once per failed start — never repeatedly for the same track. A reload loop would show
+   as the same asset being re-tokenised every few seconds while nothing plays.
 
 ## Out of scope
 
@@ -304,6 +345,7 @@ boundary** (this also crosses the 900 s media-token lifetime on a long item):
 | --- | --- |
 | A slow `play()` is misread as stalled and repaired mid-buffer | the timer only fires when `isProducingAudio` is false, and the first repair is `"resume"` (same source), not a reload |
 | Timer throttling while the screen is off makes the timeout late | the timeout is a safety net; correctness comes from `visibilitychange`/`pageshow` reconciliation on resume |
-| An extra token request when a repair reloads | only on failure, and `retryRef` caps it at one reload per failure |
+| An extra token request when a repair reloads | only on failure, and the reload is capped: `MAX_RELOADS = 1` and `MAX_REPAIRS = 2` per start, then `repairFor` returns `"give-up"` and the player stays paused until the user presses play. A source that cannot start therefore costs at most one extra token, never a loop |
+| A pause arriving while `play()` is pending is undone by a repair | `recoveryFor` returns `"none"` for a paused intent, `loadSource` re-checks the intent before starting, and `detach` (not the repair) silences the outgoing element |
 | Publishing `paused` while audio actually plays (false negative) | `isProducingAudio` is the same check `swapTrack` uses to publish `true`; a paused publication is recoverable with one press, a silent "playing" is not |
-| The resume effect fighting the user's pause | `reconcilePlayback` takes the intent (`playingRef`) and never resumes from a paused intent |
+| The resume effect fighting the user's pause | `reconcilePlayback` takes the intent (`intentRef`) and never resumes from a paused intent |
