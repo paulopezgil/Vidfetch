@@ -1,7 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useReducer, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
 import type { MediaInfo } from "../types/v2";
 import { getInfo } from "../lib/api";
+import {
+  dashboardReducer,
+  initialDashboardState,
+} from "../lib/dashboardState";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
 import PlatformBadges from "../components/PlatformBadges";
@@ -48,10 +52,13 @@ export default function Dashboard() {
   const toast = useToast();
   const { t } = useI18n();
   const { activeJobs, finishedJobs, createJob, cancelJob } = useDownloads();
-  const [info, setInfo] = useState<InfoResult | null>(null);
+  // The URL field and the preview are one piece of state: a started download
+  // clears both, which is what returns the page to "paste a URL".
+  const [{ url, submittedUrl, info, infoError }, dispatch] = useReducer(
+    dashboardReducer,
+    initialDashboardState,
+  );
   const [infoLoading, setInfoLoading] = useState(false);
-  const [infoError, setInfoError] = useState<string | null>(null);
-  const [submittedUrl, setSubmittedUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // The two finished sections. Per-song child jobs are left out: the playlist
@@ -62,22 +69,25 @@ export default function Dashboard() {
     [finishedJobs],
   );
 
-  const handleFetch = useCallback(async (url: string) => {
-    setInfoLoading(true);
-    setInfoError(null);
-    setInfo(null);
-    setSubmittedUrl(url);
-    try {
-      const result = await getInfo(url);
-      setInfo(toInfoResult(result));
-    } catch (e) {
-      setInfoError(
-        e instanceof Error ? e.message : t("dashboard.infoFailed"),
-      );
-    } finally {
-      setInfoLoading(false);
-    }
-  }, [t]);
+  const handleFetch = useCallback(
+    async (url: string) => {
+      setInfoLoading(true);
+      dispatch({ type: "typing", url });
+      try {
+        const result = await getInfo(url);
+        dispatch({ type: "preview", url, info: toInfoResult(result) });
+      } catch (e) {
+        dispatch({
+          type: "previewFailed",
+          url,
+          message: e instanceof Error ? e.message : t("dashboard.infoFailed"),
+        });
+      } finally {
+        setInfoLoading(false);
+      }
+    },
+    [t],
+  );
 
   const handleDownload = useCallback(
     async (opts: {
@@ -98,11 +108,10 @@ export default function Dashboard() {
         toast(t("dashboard.downloadStarted"), "info");
         // The download is running: drop the resolved preview and its URL so
         // the page returns to "paste a URL" and the active-downloads section,
-        // instead of leaving the user on the media card. A failed create keeps
-        // the preview so it can be retried.
-        setInfo(null);
-        setInfoError(null);
-        setSubmittedUrl("");
+        // instead of leaving the user on the media card with the finished URL
+        // still in the field. A failed create keeps the preview so it can be
+        // retried.
+        dispatch({ type: "downloadStarted" });
       } catch (e) {
         toast(
           e instanceof Error ? e.message : t("dashboard.downloadFailed"),
@@ -131,7 +140,13 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-      <UrlInput onFetch={handleFetch} loading={infoLoading} error={infoError} />
+      <UrlInput
+        value={url}
+        onChange={(next) => dispatch({ type: "typing", url: next })}
+        onFetch={handleFetch}
+        loading={infoLoading}
+        error={infoError}
+      />
 
       {infoLoading ? (
         <div className="flex items-center justify-center gap-3 py-10 text-body-medium text-on-surface-variant">
