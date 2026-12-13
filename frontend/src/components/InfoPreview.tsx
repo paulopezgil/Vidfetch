@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
 import { formatDuration } from "../lib";
-import { isAudioFormat, isAudioOnlySource, resolveFormat } from "../lib/formats";
+import {
+  defaultFormat,
+  isAudioFormat,
+  isAudioOnlySource,
+  resolveFormat,
+} from "../lib/formats";
 import { useI18n } from "../i18n";
 import Thumbnail from "./Thumbnail";
 import Button from "./Button";
@@ -36,14 +41,14 @@ export default function InfoPreview({
   const audioOnly = isAudioOnlySource(info);
 
   const [format, setFormat] = useState<FormatName>(() =>
-    resolveFormat(audioOnly, "normal"),
+    defaultFormat(audioOnly),
   );
   const [embedSubs, setEmbedSubs] = useState(false);
 
   // A new preview can replace the current one without remounting this card,
   // so re-apply the default whenever the source changes.
   useEffect(() => {
-    setFormat(resolveFormat(audioOnly, "normal"));
+    setFormat(defaultFormat(audioOnly));
     setEmbedSubs(false);
   }, [info, audioOnly]);
 
