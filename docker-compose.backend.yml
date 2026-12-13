@@ -118,7 +118,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - vidfetch_downloads:/app/downloads
+      # Named volume by default; set VIDFETCH_MEDIA_DIR in .env to bind-mount a host path instead
+      - ${VIDFETCH_MEDIA_DIR:-vidfetch_downloads}:/app/downloads
     depends_on:
       db:
         condition: service_healthy
