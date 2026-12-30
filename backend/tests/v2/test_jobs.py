@@ -380,3 +380,110 @@ def test_record_playlist_item_job_rejects_queued_status_and_missing_hash():
     with pytest.raises(ValueError):
         run(_record_item(db, options_hash=""))
     assert db.calls == []
+
+
+# ---------------------------------------------------------------------------
+# automatic retry, user retry and deletion
+# ---------------------------------------------------------------------------
+
+
+def test_requeue_job_requeues_only_a_running_job_and_spends_an_attempt():
+    job = job_row(status="downloading")
+    db = FakeDatabase()
+    db.queue_fetchrow(job)
+
+    result = run(jobs.requeue_job(db, job["id"]))
+
+    assert result == job
+    method, query, args = db.calls[0]
+    assert method == "fetchrow"
+    assert "set status = 'queued', attempts = attempts + 1" in query
+    assert "status in ('resolving', 'downloading', 'processing')" in query
+    assert args == (job["id"], "")
+
+
+def test_retry_job_resets_a_failed_job_in_place():
+    job = job_row(status="failed", attempts=1, error="boom")
+    db = FakeDatabase()
+    db.queue_fetchrow(job)
+
+    result = run(jobs.retry_job(db, job["id"], job["user_id"]))
+
+    assert result == job
+    method, query, args = db.calls[0]
+    assert method == "fetchrow"
+    assert "status = 'queued', attempts = 0" in query
+    assert "asset_id = null" in query
+    assert "where id = $1 and user_id = $2 and status = any($3::text[])" in query
+    assert args[0] == job["id"]
+    assert args[1] == job["user_id"]
+    assert sorted(jobs.RETRYABLE_STATUSES) == list(args[2])
+    # A video job owns no playlist row, so nothing else is touched.
+    assert len(db.calls) == 1
+
+
+def test_retry_job_also_reopens_the_playlist_row_of_a_playlist_job():
+    playlist_id = uuid4()
+    job = job_row(
+        status="failed", kind="playlist", playlist_id=playlist_id, item_count=3
+    )
+    db = FakeDatabase()
+    db.queue_fetchrow(job)
+
+    result = run(jobs.retry_job(db, job["id"], job["user_id"]))
+
+    assert result == job
+    method, query, args = db.calls[1]
+    assert method == "execute"
+    assert 'update "public".playlists set' in query
+    assert "then 'pending'" in query
+    assert args == (playlist_id, job["user_id"])
+
+
+def test_retry_job_returns_none_when_the_job_is_not_retryable():
+    db = FakeDatabase()
+    db.queue_fetchrow(None)
+
+    assert run(jobs.retry_job(db, uuid4(), uuid4())) is None
+    assert len(db.calls) == 1
+
+
+def test_delete_job_removes_child_rows_and_the_job_itself():
+    job = job_row(status="failed", kind="playlist", playlist_id=uuid4())
+    db = FakeDatabase()
+    db.queue_fetchrow({"id": job["id"]})
+
+    assert run(jobs.delete_job(db, job["id"], job["user_id"])) is True
+
+    method, query, args = db.calls[0]
+    assert method == "execute"
+    assert "kind = 'playlist_item'" in query
+    assert "where id = $2 and user_id = $1" in query
+    assert args == (job["user_id"], job["id"])
+
+    method, query, args = db.calls[1]
+    assert method == "fetchrow"
+    assert "delete from" in query
+    assert "status = any($3::text[])" in query
+    assert sorted(jobs.REMOVABLE_STATUSES) == list(args[2])
+
+
+def test_delete_job_reports_false_when_no_row_was_removed():
+    db = FakeDatabase()
+    db.queue_fetchrow(None)
+
+    assert run(jobs.delete_job(db, uuid4(), uuid4())) is False
+
+
+def test_playlist_reads_carry_the_item_tally():
+    db = FakeDatabase()
+    db.queue_fetchrow(job_row(ready_item_count=7, failed_item_count=1))
+
+    row = run(jobs.get_job(db, uuid4(), user_id=uuid4()))
+
+    assert row["ready_item_count"] == 7
+    _, query, _ = db.calls[0]
+    assert "case when download_jobs.kind = 'playlist' then" in query
+    assert "as ready_item_count" in query
+    assert "as failed_item_count" in query
+    assert 'from "public".playlist_items pi' in query

@@ -22,6 +22,33 @@ JOB_COLUMNS = (
     "item_index, item_count, current_item_title, current_item_progress"
 )
 
+def select_columns(schema_sql: str) -> str:
+    """Columns for a read of ``download_jobs``, plus a playlist's item tally.
+
+    The tally comes from ``playlist_items``, which is where a playlist run keeps
+    one row per item. Only a ``playlist`` job reports it; the per-item child
+    jobs of the same playlist read as zero, so the card that renders the tally
+    is the playlist row itself.
+    """
+    ready = (
+        f"(select count(*) from {schema_sql}.playlist_items pi "
+        "where pi.playlist_id = download_jobs.playlist_id "
+        "and pi.status = 'ready')"
+    )
+    failed = (
+        f"(select count(*) from {schema_sql}.playlist_items pi "
+        "where pi.playlist_id = download_jobs.playlist_id "
+        "and pi.status = 'failed')"
+    )
+    return (
+        f"{JOB_COLUMNS}, "
+        f"case when download_jobs.kind = 'playlist' then {ready} else 0 end "
+        f"as ready_item_count, "
+        f"case when download_jobs.kind = 'playlist' then {failed} else 0 end "
+        f"as failed_item_count"
+    )
+
+
 JOB_STATUSES = frozenset(
     {
         "queued",
@@ -38,6 +65,11 @@ JOB_KINDS = frozenset({"video", "playlist", "playlist_item"})
 
 # Playlist items are recorded per item and are never queued for the dispatcher.
 PLAYLIST_ITEM_TERMINAL_STATUSES = frozenset({"ready", "failed"})
+
+# A user may retry or delete a job once it stopped doing anything. A ``ready``
+# job is a library entry, not a failed download, so it is not in either set.
+RETRYABLE_STATUSES = frozenset({"failed", "cancelled"})
+REMOVABLE_STATUSES = frozenset({"failed", "cancelled"})
 
 # Columns a caller may update. ``id``, ``user_id``, ``created_at``, and
 # ``options_hash`` are deliberately not updatable.
@@ -267,14 +299,15 @@ async def get_job(
 ) -> dict[str, Any] | None:
     """Return one job, optionally scoped to its owner."""
     identifier = _as_uuid(job_id)
+    columns = select_columns(db.schema_sql)
     if user_id is None:
         record = await db.fetchrow(
-            f"select {JOB_COLUMNS} from {db.schema_sql}.download_jobs where id = $1",
+            f"select {columns} from {db.schema_sql}.download_jobs where id = $1",
             identifier,
         )
     else:
         record = await db.fetchrow(
-            f"select {JOB_COLUMNS} from {db.schema_sql}.download_jobs "
+            f"select {columns} from {db.schema_sql}.download_jobs "
             f"where id = $1 and user_id = $2",
             identifier,
             _as_uuid(user_id),
@@ -312,7 +345,8 @@ async def list_jobs(
     page_args = list(args)
     page_args.extend([limit, offset])
     rows = await db.fetch(
-        f"select {JOB_COLUMNS} from {db.schema_sql}.download_jobs{where} "
+        f"select {select_columns(db.schema_sql)} "
+        f"from {db.schema_sql}.download_jobs{where} "
         f"order by created_at desc, id desc "
         f"limit ${len(args) + 1} offset ${len(args) + 2}",
         *page_args,
@@ -420,6 +454,101 @@ async def request_cancel(
         _as_uuid(job_id),
     )
     return _row(record)
+
+
+async def requeue_job(
+    db: Database, job_id: str | UUID, *, error: str = ""
+) -> dict[str, Any] | None:
+    """Put a running job back in the queue after a transient failure.
+
+    This is the automatic retry, not the user's: the attempt counter grows so a
+    job cannot bounce forever, and a job that already reached a terminal state
+    (for example because its cancellation won the race) is left alone.
+    """
+    record = await db.fetchrow(
+        f"update {db.schema_sql}.download_jobs set "
+        f"status = 'queued', attempts = attempts + 1, progress = 0, "
+        f"downloaded_bytes = 0, total_bytes = 0, speed = 0, "
+        f"eta_seconds = null, error = $2, current_item_title = '', "
+        f"current_item_progress = 0, cancel_requested = false, "
+        f"started_at = null, completed_at = null, updated_at = now() "
+        f"where id = $1 and status in "
+        f"('resolving', 'downloading', 'processing') "
+        f"returning {JOB_COLUMNS}",
+        _as_uuid(job_id),
+        (error or "")[:500],
+    )
+    return _row(record)
+
+
+async def retry_job(
+    db: Database, job_id: str | UUID, user_id: str | UUID
+) -> dict[str, Any] | None:
+    """Re-queue one of the caller's failed or cancelled jobs.
+
+    The row keeps its identity, its title and its place in history: only the
+    progress it accumulated is dropped, so the queued job looks like a fresh
+    one. A ``playlist`` job also resets its playlist row, whose ``failed`` or
+    ``partial`` status would otherwise stay on the playlist page until the
+    worker picks the job up again.
+    """
+    record = await db.fetchrow(
+        f"update {db.schema_sql}.download_jobs set "
+        f"status = 'queued', attempts = 0, progress = 0, downloaded_bytes = 0, "
+        f"total_bytes = 0, speed = 0, eta_seconds = null, error = '', "
+        f"asset_id = null, cancel_requested = false, item_index = 0, "
+        f"current_item_title = '', current_item_progress = 0, "
+        f"started_at = null, completed_at = null, updated_at = now() "
+        f"where id = $1 and user_id = $2 and status = any($3::text[]) "
+        f"returning {JOB_COLUMNS}",
+        _as_uuid(job_id),
+        _as_uuid(user_id),
+        sorted(RETRYABLE_STATUSES),
+    )
+    row = _row(record)
+    if row is None:
+        return None
+    playlist_id = row.get("playlist_id")
+    if row.get("kind") == "playlist" and playlist_id is not None:
+        await db.execute(
+            f"update {db.schema_sql}.playlists set "
+            f"status = case when status in ('failed', 'partial', 'cancelled') "
+            f"then 'pending' else status end, "
+            f"updated_at = now() where id = $1 and user_id = $2",
+            playlist_id,
+            _as_uuid(user_id),
+        )
+    return row
+
+
+async def delete_job(
+    db: Database, job_id: str | UUID, user_id: str | UUID
+) -> bool:
+    """Delete one of the caller's failed or cancelled jobs.
+
+    A playlist job takes its per-item child rows with it: those are the history
+    of that run. Shared media is never deleted here — the cache belongs to
+    everyone who downloaded the same asset.
+    """
+    identifier = _as_uuid(job_id)
+    owner = _as_uuid(user_id)
+    await db.execute(
+        f"delete from {db.schema_sql}.download_jobs "
+        f"where user_id = $1 and kind = 'playlist_item' and playlist_id = "
+        f"(select playlist_id from {db.schema_sql}.download_jobs "
+        f"where id = $2 and user_id = $1)",
+        owner,
+        identifier,
+    )
+    record = await db.fetchrow(
+        f"delete from {db.schema_sql}.download_jobs "
+        f"where id = $1 and user_id = $2 and status = any($3::text[]) "
+        f"returning id",
+        identifier,
+        owner,
+        sorted(REMOVABLE_STATUSES),
+    )
+    return record is not None
 
 
 async def recover_stale_jobs(db: Database, lease_seconds: int) -> int:

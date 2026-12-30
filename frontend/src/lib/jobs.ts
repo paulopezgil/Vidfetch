@@ -73,3 +73,42 @@ export function downloadListSections(
       .slice(0, RECENT_LIMIT),
   };
 }
+
+/** How far a playlist download got, in the terms the Downloads tab shows. */
+export type PlaylistTallyState = "complete" | "partial" | "pending";
+
+export interface PlaylistTally {
+  total: number;
+  ready: number;
+  failed: number;
+  state: PlaylistTallyState;
+}
+
+/**
+ * The item tally of a `playlist` job.
+ *
+ * `ready_item_count` and `failed_item_count` come from the API; a job whose
+ * backend predates them reports 0/0, which reads as "pending" here rather than
+ * claiming the playlist is complete.
+ */
+export function playlistTally(
+  job: Pick<
+    DownloadJob,
+    "item_count" | "ready_item_count" | "failed_item_count"
+  >,
+): PlaylistTally {
+  const total = Math.max(0, job.item_count || 0);
+  const ready = Math.min(Math.max(0, job.ready_item_count || 0), total);
+  const failed = Math.min(
+    Math.max(0, job.failed_item_count || 0),
+    total - ready,
+  );
+  const state: PlaylistTallyState =
+    total > 0 && ready >= total ? "complete" : ready > 0 ? "partial" : "pending";
+  return { total, ready, failed, state };
+}
+
+/** Whether a finished job can be re-queued from the Downloads tab. */
+export function isRetryableJob(job: Pick<DownloadJob, "status">): boolean {
+  return job.status === "failed" || job.status === "cancelled";
+}

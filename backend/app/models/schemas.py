@@ -202,6 +202,11 @@ class DownloadJobOut(_ORMModel):
     item_count: int = 0
     current_item_title: str = ""
     current_item_progress: float = 0
+    # Item tally of a ``playlist`` job: how many of its items are ready and how
+    # many are left failed, so the Downloads tab can show "7/12" without
+    # fetching the playlist. Always 0 for other job kinds.
+    ready_item_count: int = 0
+    failed_item_count: int = 0
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None = None

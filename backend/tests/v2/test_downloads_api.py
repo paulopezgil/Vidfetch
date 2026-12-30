@@ -543,6 +543,150 @@ def test_cancel_other_users_job_is_404(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# retry / delete
+# ---------------------------------------------------------------------------
+
+
+def test_retry_failed_job_requeues_it(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    failed = job_row(user_id=profile["id"], status="failed", attempts=1)
+    requeued = {**failed, "status": "queued", "attempts": 0}
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, failed, requeued)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/downloads/{failed['id']}/retry", headers=_headers(profile)
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
+    assert response.json()["attempts"] == 0
+    assert "status = 'queued', attempts = 0" in db.calls[2][1]
+
+
+def test_retry_refuses_a_job_that_never_failed(tmp_path):
+    """A ready job is a library entry, not a failed download to retry."""
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    ready = job_row(user_id=profile["id"], status="ready")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, ready)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/downloads/{ready['id']}/retry", headers=_headers(profile)
+        )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "job_not_retryable"
+    # Nothing beyond the ownership read ran.
+    assert len(db.calls) == 2
+
+
+def test_retry_reports_the_race_when_the_job_settled_underneath_it(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    failed = job_row(user_id=profile["id"], status="failed")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, failed, None)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/downloads/{failed['id']}/retry", headers=_headers(profile)
+        )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "job_not_retryable"
+
+
+def test_retry_other_users_job_is_404(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, None)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/downloads/{uuid4()}/retry", headers=_headers(profile)
+        )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "job_not_found"
+
+
+def test_delete_failed_job_removes_it(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    failed = job_row(user_id=profile["id"], status="failed")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, failed, {"id": failed["id"]})
+
+    with app_client(settings, db) as (app, client):
+        response = client.delete(
+            f"/api/downloads/{failed['id']}", headers=_headers(profile)
+        )
+
+    assert response.status_code == 204
+    assert "kind = 'playlist_item'" in db.calls[2][1]
+    assert "delete from" in db.calls[3][1]
+
+
+def test_delete_refuses_a_ready_job(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    ready = job_row(user_id=profile["id"], status="ready")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, ready)
+
+    with app_client(settings, db) as (app, client):
+        response = client.delete(
+            f"/api/downloads/{ready['id']}", headers=_headers(profile)
+        )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "job_not_removable"
+    assert len(db.calls) == 2
+
+
+def test_delete_other_users_job_is_404(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, None)
+
+    with app_client(settings, db) as (app, client):
+        response = client.delete(
+            f"/api/downloads/{uuid4()}", headers=_headers(profile)
+        )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "job_not_found"
+
+
+def test_listing_reports_the_playlist_item_tally(tmp_path):
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    playlist_job = job_row(
+        user_id=profile["id"], kind="playlist", item_count=3,
+        ready_item_count=2, failed_item_count=1,
+    )
+    db = FakeDatabase()
+    db.queue_fetchrow(profile)
+    db.queue_fetchrow({"total": 1})
+    db.queue_fetch([playlist_job])
+
+    with app_client(settings, db) as (app, client):
+        response = client.get("/api/downloads", headers=_headers(profile))
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["ready_item_count"] == 2
+    assert item["failed_item_count"] == 1
+
+
+# ---------------------------------------------------------------------------
 # auth / availability
 # ---------------------------------------------------------------------------
 

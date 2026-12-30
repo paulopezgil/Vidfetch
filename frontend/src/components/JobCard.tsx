@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { DownloadJob } from "../types/v2";
+import { Link } from "react-router-dom";
+import type { DownloadJob, PlaylistItemV2 } from "../types/v2";
 import { isActiveJob } from "../types/v2";
 import { formatBytes, formatEta, formatSpeed } from "../lib";
 import { formatLabel } from "../lib/formats";
-import { jobItemNoun } from "../lib/jobs";
+import { jobItemNoun, playlistTally } from "../lib/jobs";
 import { useI18n } from "../i18n";
 import Card from "./Card";
 import StatusChip from "./StatusChip";
@@ -11,19 +12,45 @@ import ProgressBar from "./ProgressBar";
 import Spinner from "./Spinner";
 import Icon from "./Icon";
 import Button from "./Button";
+import PlaylistJobItems, { type PlaylistItemsLoader } from "./PlaylistJobItems";
 
 interface JobCardProps {
   job: DownloadJob;
   /** Omit to render the card without a cancel affordance. */
   onCancel?: (jobId: string) => void | Promise<void>;
+  /** Omit to render a failed card without a retry affordance. */
+  onRetry?: (jobId: string) => void | Promise<void>;
+  /** Omit to render a failed card without a delete affordance. */
+  onDelete?: (jobId: string) => void | Promise<void>;
+  /** Retry one failed item of a playlist job; enables the item list. */
+  onRetryItem?: (item: PlaylistItemV2) => void | Promise<void>;
+  /** Injection point for the item list; tests use it to stay offline. */
+  loadItems?: PlaylistItemsLoader;
 }
 
 const indeterminateStatuses = new Set(["queued", "resolving"]);
 
+/** Tally chip colours: green when complete, amber while anything is missing. */
+const tallyClasses: Record<string, string> = {
+  complete: "bg-success-container text-on-success-container",
+  partial: "bg-warning-container text-on-warning-container",
+  pending: "bg-surface-container-highest text-on-surface-variant",
+};
+
 /** Material 3 card for one v2 download job. */
-export default function JobCard({ job, onCancel }: JobCardProps) {
+export default function JobCard({
+  job,
+  onCancel,
+  onRetry,
+  onDelete,
+  onRetryItem,
+  loadItems,
+}: JobCardProps) {
   const { t } = useI18n();
   const [cancelling, setCancelling] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(false);
   const active = isActiveJob(job.status);
   const isPlaylistItem = job.kind === "playlist_item";
   const isPlaylist = job.kind === "playlist";
@@ -55,6 +82,11 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
       : "info.videoCountMany";
   const playlistCount =
     isPlaylist && itemCount > 0 ? t(countKey, { count: itemCount }) : "";
+  const tally = playlistTally(job);
+  // Only a finished playlist has a stable item list to open: while one is
+  // running its rows change under the list.
+  const canOpenItems =
+    isPlaylist && Boolean(job.playlist_id) && !active && Boolean(onRetryItem);
   const waiting =
     indeterminateStatuses.has(job.status) && job.progress === 0;
   const progressStatus = job.status === "ready" ? "completed" : job.status;
@@ -70,11 +102,41 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
     }
   };
 
+  const handleRetry = async () => {
+    if (!onRetry || retrying) return;
+    setRetrying(true);
+    try {
+      await onRetry(job.id);
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!onDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(job.id);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <Card variant="outlined" className="p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-title-small text-on-surface">{title}</p>
+          {isPlaylist && job.playlist_id ? (
+            <Link
+              to={`/imported/${job.playlist_id}`}
+              className="block truncate text-title-small text-on-surface hover:underline"
+              title={t("job.openPlaylist")}
+            >
+              {title}
+            </Link>
+          ) : (
+            <p className="truncate text-title-small text-on-surface">{title}</p>
+          )}
           <p className="mt-0.5 text-body-small text-on-surface-variant">
             {isPlaylist
               ? t("job.playlistPrefix")
@@ -86,6 +148,26 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {isPlaylist && tally.total > 0 ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-label-medium ${tallyClasses[tally.state]}`}
+              title={t("job.playlistTallyAria", {
+                ready: tally.ready,
+                total: tally.total,
+              })}
+            >
+              <Icon
+                name={tally.state === "complete" ? "check_circle" : "warning"}
+                className="text-[16px]"
+              />
+              <span className="tabular-nums">
+                {t("job.playlistTally", {
+                  ready: tally.ready,
+                  total: tally.total,
+                })}
+              </span>
+            </span>
+          ) : null}
           <StatusChip status={job.status} />
           {active && onCancel ? (
             <Button
@@ -161,10 +243,76 @@ export default function JobCard({ job, onCancel }: JobCardProps) {
         </div>
       ) : null}
 
+      {canOpenItems ? (
+        <div className="mt-2">
+          <Button
+            variant="text"
+            size="sm"
+            onClick={() => setItemsOpen((open) => !open)}
+            aria-expanded={itemsOpen}
+          >
+            <Icon
+              name={itemsOpen ? "expand_less" : "expand_more"}
+              className="text-[18px]"
+            />
+            {itemsOpen ? t("job.hideItems") : t("job.showItems")}
+          </Button>
+          {itemsOpen ? (
+            <PlaylistJobItems
+              playlistId={job.playlist_id}
+              onRetryItem={onRetryItem}
+              loadItems={loadItems}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       {job.status === "failed" ? (
-        <p className="mt-2 text-body-small text-on-surface-variant">
-          {t("job.failed")}
-        </p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-body-small text-on-surface-variant">
+            {job.error || t("job.failed")}
+          </p>
+          {onRetry || onDelete ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {onRetry ? (
+                <Button
+                  variant="text"
+                  size="sm"
+                  onClick={handleRetry}
+                  disabled={retrying || deleting}
+                  aria-label={t("job.retryAria", { title })}
+                >
+                  {retrying ? (
+                    <Spinner className="text-[18px]" />
+                  ) : (
+                    <Icon name="refresh" className="text-[18px]" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {retrying ? t("job.retrying") : t("common.retry")}
+                  </span>
+                </Button>
+              ) : null}
+              {onDelete ? (
+                <Button
+                  variant="text"
+                  size="sm"
+                  onClick={handleDelete}
+                  disabled={retrying || deleting}
+                  aria-label={t("job.deleteAria", { title })}
+                >
+                  {deleting ? (
+                    <Spinner className="text-[18px]" />
+                  ) : (
+                    <Icon name="delete" className="text-[18px]" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {deleting ? t("job.deleting") : t("common.delete")}
+                  </span>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </Card>
   );

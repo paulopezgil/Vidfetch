@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -198,3 +198,78 @@ async def cancel_download(
     except DB_UNAVAILABLE as exc:
         raise _unavailable() from exc
     return DownloadJobOut.model_validate(refreshed or row)
+
+
+@router.post("/api/downloads/{job_id}/retry", response_model=DownloadJobOut)
+async def retry_download(
+    job_id: UUID,
+    profile: ProfileOut = Depends(require_approved),
+    db: Database | None = Depends(get_db),
+) -> DownloadJobOut:
+    """Re-queue one of the caller's failed or cancelled jobs."""
+    if db is None:
+        raise _unavailable()
+    try:
+        row = await jobs.get_job(db, job_id, user_id=profile.id)
+    except ValueError as exc:
+        raise _not_found() from exc
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if row is None:
+        raise _not_found()
+    if row.get("status") not in jobs.RETRYABLE_STATUSES:
+        raise ApiError(
+            409,
+            "job_not_retryable",
+            "Only a failed or cancelled download can be retried.",
+        )
+
+    try:
+        updated = await jobs.retry_job(db, job_id, profile.id)
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if updated is None:
+        # The job settled between the read and the update; report its truth.
+        raise ApiError(
+            409,
+            "job_not_retryable",
+            "Only a failed or cancelled download can be retried.",
+        )
+    return DownloadJobOut.model_validate(updated)
+
+
+@router.delete("/api/downloads/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_download(
+    job_id: UUID,
+    profile: ProfileOut = Depends(require_approved),
+    db: Database | None = Depends(get_db),
+) -> Response:
+    """Delete one of the caller's failed or cancelled jobs.
+
+    The shared media cache is untouched: removing history is not removing a
+    file other users may still hold.
+    """
+    if db is None:
+        raise _unavailable()
+    try:
+        row = await jobs.get_job(db, job_id, user_id=profile.id)
+    except ValueError as exc:
+        raise _not_found() from exc
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if row is None:
+        raise _not_found()
+    if row.get("status") not in jobs.REMOVABLE_STATUSES:
+        raise ApiError(
+            409,
+            "job_not_removable",
+            "Only a failed or cancelled download can be deleted.",
+        )
+
+    try:
+        deleted = await jobs.delete_job(db, job_id, profile.id)
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    if not deleted:
+        raise _not_found()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

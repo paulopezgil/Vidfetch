@@ -36,6 +36,7 @@ class RecordingJobs:
         self.updates: list[tuple[str, dict]] = []
         self.claims = deque()
         self.recovered = 0
+        self.requeues: list[str] = []
 
     async def recover_stale_jobs(self, db, lease_seconds):
         self.recovered += 1
@@ -67,6 +68,18 @@ class RecordingJobs:
     async def mark_cancelled(self, db, job_id):
         return await self.update_job(
             db, job_id, status="cancelled", cancel_requested=True
+        )
+
+    async def requeue_job(self, db, job_id, *, error=""):
+        key = str(job_id)
+        self.requeues.append(key)
+        attempts = int(self.rows.get(key, {}).get("attempts") or 0)
+        return await self.update_job(
+            db,
+            key,
+            status="queued",
+            attempts=attempts + 1,
+            error=error,
         )
 
 
@@ -360,7 +373,8 @@ def test_progress_is_persisted_at_most_once_per_interval(tmp_path):
 
 
 def test_extraction_failure_marks_job_failed_without_claiming(tmp_path):
-    job = job_row()
+    # attempts=1: the automatic retry is already spent, so this failure is final.
+    job = job_row(attempts=1)
     jobs = RecordingJobs([job])
     assets = RecordingAssets(assets_service.AssetClaim(asset=asset_row()))
 
@@ -376,8 +390,85 @@ def test_extraction_failure_marks_job_failed_without_claiming(tmp_path):
     assert assets.claim_calls == 0
 
 
-def test_download_failure_marks_asset_and_job_failed_and_cleans_tmp(tmp_path):
+def test_transient_extraction_failure_requeues_the_job_instead_of_failing_it(
+    tmp_path,
+):
+    """#49: the first transient failure is invisible to the user.
+
+    The job goes back to the queue with its attempt spent, so the Downloads tab
+    keeps showing it as in flight instead of a failure to dismiss.
+    """
     job = job_row()
+    jobs = RecordingJobs([job])
+    assets = RecordingAssets(assets_service.AssetClaim(asset=asset_row()))
+
+    def failing_info(url, settings):
+        raise ytdlp_service.DownloadError("Network error while contacting the site.")
+
+    worker = _worker(tmp_path, jobs, assets, _fake_ytdlp(info=failing_info))
+
+    run(worker.process_job(job))
+
+    key = str(job["id"])
+    assert jobs.requeues == [key]
+    assert jobs.rows[key]["status"] == "queued"
+    assert jobs.rows[key]["attempts"] == 1
+    assert jobs.rows[key]["error"] == ""
+    assert assets.claim_calls == 0
+
+
+def test_transient_download_failure_requeues_then_fails_once_attempts_are_spent(
+    tmp_path,
+):
+    """#49: one automatic retry, then the failure reaches the user."""
+    job = job_row()
+    jobs = RecordingJobs([job])
+    asset = asset_row(status="processing")
+    assets = RecordingAssets(
+        assets_service.AssetClaim(asset=asset, claimed=True)
+    )
+
+    def failing_download(
+        url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None
+    ):
+        raise ytdlp_service.DownloadError("Network error while contacting the site.")
+
+    worker = _worker(tmp_path, jobs, assets, _fake_ytdlp(download=failing_download))
+
+    run(worker.process_job(job))
+    first_attempt = dict(jobs.rows[str(job["id"])])
+    assert first_attempt["status"] == "queued"
+    assert first_attempt["attempts"] == 1
+
+    # The dispatcher claims the re-queued row as it is: attempt two is terminal.
+    run(worker.process_job(first_attempt))
+
+    final = jobs.rows[str(job["id"])]
+    assert final["status"] == "failed"
+    assert final["error"] == "Network error while contacting the site."
+    assert jobs.requeues == [str(job["id"])]
+
+
+def test_permanent_failure_is_not_retried(tmp_path):
+    """#49: a URL that can never work is reported as failed immediately."""
+    job = job_row()
+    jobs = RecordingJobs([job])
+    assets = RecordingAssets(assets_service.AssetClaim(asset=asset_row()))
+
+    def playlist_info(url, settings):
+        return {"type": "playlist", "title": "A playlist", "entries": []}
+
+    worker = _worker(tmp_path, jobs, assets, _fake_ytdlp(info=playlist_info))
+
+    run(worker.process_job(job))
+
+    assert jobs.requeues == []
+    assert jobs.rows[str(job["id"])]["status"] == "failed"
+
+
+def test_download_failure_marks_asset_and_job_failed_and_cleans_tmp(tmp_path):
+    # attempts=1: the automatic retry is already spent, so this failure is final.
+    job = job_row(attempts=1)
     jobs = RecordingJobs([job])
     asset = asset_row(status="processing")
     assets = RecordingAssets(
