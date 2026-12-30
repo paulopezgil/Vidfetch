@@ -55,12 +55,20 @@ export function useYouTubeSearch(
   onQueryChangeRef.current = onQueryChange;
   /** The query of the run already started for the current text, if any. */
   const lastRunRef = useRef<string | null>(null);
+  /** The last query mirrored to the caller, so repeats do not navigate. */
+  const mirroredRef = useRef<string | null>(null);
+
+  const mirror = useCallback((query: string) => {
+    if (mirroredRef.current === query) return;
+    mirroredRef.current = query;
+    onQueryChangeRef.current?.(query);
+  }, []);
 
   const run = useCallback((query: string) => {
     const runId = ++runIdRef.current;
     lastRunRef.current = query;
     const shouldStop = () => runIdRef.current !== runId;
-    onQueryChangeRef.current?.(query);
+    mirror(query);
     dispatch({ type: "started", query });
     void runSearchWithRetries(
       query,
@@ -86,7 +94,7 @@ export function useYouTubeSearch(
           }),
       },
     );
-  }, []);
+  }, [mirror]);
 
   useEffect(() => {
     // Any change of the field invalidates a run still in flight, so a slow
@@ -98,7 +106,7 @@ export function useYouTubeSearch(
     lastRunRef.current = null;
     if (!isSearchableQuery(input)) {
       // A link, an empty field or a one-character query: no search.
-      onQueryChangeRef.current?.("");
+      mirror("");
       dispatch({ type: "reset" });
       return;
     }

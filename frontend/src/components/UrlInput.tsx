@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 import { isSearchableQuery, searchInputKind } from "../lib/search";
 import ErrorBanner from "./ErrorBanner";
@@ -37,6 +37,12 @@ export default function UrlInput({
   const [localError, setLocalError] = useState<string | null>(null);
   const kind = searchInputKind(value);
 
+  // The text can also change from outside the field (a restored ?q= search,
+  // a cleared field after a download): any new text clears a stale error.
+  useEffect(() => {
+    setLocalError(null);
+  }, [value]);
+
   function submit() {
     const text = value.trim();
     if (!text) {
@@ -58,10 +64,7 @@ export default function UrlInput({
     <div className="space-y-3">
       <SearchBar
         value={value}
-        onChange={(next) => {
-          onChange(next);
-          if (localError) setLocalError(null);
-        }}
+        onChange={onChange}
         onSubmit={submit}
         loading={loading}
         error={Boolean(shownError)}

@@ -48,18 +48,21 @@ function loadYouTubeIframeAPI(): Promise<YTNamespace> {
       return;
     }
     const previous = window.onYouTubeIframeAPIReady;
+    const script = document.createElement("script");
+    // Both failure paths clean up after themselves so a retry starts fresh.
+    const fail = (error: Error) => {
+      script.remove();
+      window.onYouTubeIframeAPIReady = previous;
+      reject(error);
+    };
     window.onYouTubeIframeAPIReady = () => {
       previous?.();
       if (window.YT?.Player) resolve(window.YT);
-      else reject(new Error("YouTube IFrame API loaded without YT.Player"));
+      else fail(new Error("YouTube IFrame API loaded without YT.Player"));
     };
-    const script = document.createElement("script");
     script.src = "https://www.youtube.com/iframe_api";
     script.async = true;
-    script.onerror = () => {
-      script.remove();
-      reject(new Error("Could not load the YouTube player"));
-    };
+    script.onerror = () => fail(new Error("Could not load the YouTube player"));
     document.head.appendChild(script);
   });
   apiPromise = promise;
