@@ -13,6 +13,7 @@ import GroupEditDialog, {
 import Icon from "../components/Icon";
 import IconButton from "../components/IconButton";
 import Menu from "../components/Menu";
+import OfflineAllButton from "../components/OfflineAllButton";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
 import SegmentedButton from "../components/SegmentedButton";
 import Spinner from "../components/Spinner";
@@ -26,6 +27,7 @@ import { startDeviceTransfer } from "../downloads/transfers";
 import TransferProgressInline from "../components/TransferProgressInline";
 import { useImageCache } from "../offline/images";
 import { useOfflineMenuAction } from "../components/useOfflineMenuAction";
+import type { OfflineBatchItem } from "../offline/batch";
 
 type GroupTab = "artists" | "albums";
 
@@ -163,6 +165,17 @@ export default function ArtistsAlbums({
     ? groups.find((group) => group.name === selected) ?? null
     : null;
 
+  // Every track of the open album (or artist), including the ones the server
+  // has not downloaded yet: those are why it can be only partly offline.
+  const groupOfflineItems = useMemo<OfflineBatchItem[]>(() => {
+    if (!selectedGroup) return [];
+    return selectedGroup.tracks.map((track) => ({
+      assetId: mediaTypeFor(track) === "image" ? null : track.asset_id,
+      title: track.title,
+      kind: mediaTypeFor(track) === "video" ? "video" : "audio",
+    }));
+  }, [selectedGroup]);
+
   const changeTab = useCallback((value: string) => {
     setTab(value === "albums" ? "albums" : "artists");
     setSelected(null);
@@ -248,7 +261,7 @@ export default function ArtistsAlbums({
               aria-labelledby="group-heading"
               className="space-y-3"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <IconButton
                   label={
                     tab === "artists"
@@ -278,6 +291,7 @@ export default function ArtistsAlbums({
                     )}
                   </p>
                 </div>
+                <OfflineAllButton items={groupOfflineItems} />
                 <Menu
                   label={t("common.moreActions")}
                   actions={[

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type {
   Track,
@@ -22,6 +22,7 @@ import Icon from "../components/Icon";
 import Menu from "../components/Menu";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
 import { useOfflineMenuAction } from "../components/useOfflineMenuAction";
+import OfflineAllButton from "../components/OfflineAllButton";
 import PlaylistCollage from "../components/PlaylistCollage";
 import PlaylistDialog from "../components/PlaylistDialog";
 import SharePlaylistDialog from "../components/SharePlaylistDialog";
@@ -36,6 +37,7 @@ import TransferProgressInline from "../components/TransferProgressInline";
 import { usePlayer } from "../player/PlayerProvider";
 import { setActivePlaylistTitle } from "../navigation";
 import { isOffline } from "../offline/status";
+import type { OfflineBatchItem } from "../offline/batch";
 
 function trackIcon(track: Track): string {
   const mediaType = mediaTypeFor(track);
@@ -109,6 +111,19 @@ export default function UserPlaylistDetail() {
     setActivePlaylistTitle(detail?.name ?? null);
   }, [detail]);
   useEffect(() => () => setActivePlaylistTitle(null), []);
+
+  // The playlist's rows as the bulk offline action sees them. Every row is
+  // passed, including an image (no listening copy to cache) and a track with
+  // no asset yet, so the button can tell "all cached" from "some missing".
+  const offlineItems = useMemo<OfflineBatchItem[]>(
+    () =>
+      (detail?.items ?? []).map((track) => ({
+        assetId: mediaTypeFor(track) === "image" ? null : track.asset_id,
+        title: track.title,
+        kind: mediaTypeFor(track) === "video" ? "video" : "audio",
+      })),
+    [detail?.items],
+  );
 
   const handleSaved = useCallback(
     (playlist: UserPlaylist, options?: { queued?: boolean }) => {
@@ -397,6 +412,7 @@ export default function UserPlaylistDetail() {
                 <Icon name="playlist_add" className="text-[18px]" />
                 {t("nav.addTracks")}
               </Button>
+              <OfflineAllButton items={offlineItems} />
             </div>
           </div>
         </div>

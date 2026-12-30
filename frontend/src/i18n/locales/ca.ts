@@ -203,6 +203,17 @@ export const ca = {
     "Aquest navegador no permet desar mitjans per a escoltar sense connexió.",
   "offline.saveFailed":
     "No s’ha pogut desar el fitxer per a escoltar sense connexió.",
+  "offline.allAction": "Fes-ho disponible sense connexió",
+  "offline.allPartial": "Fes-ho disponible ({saved}/{total})",
+  "offline.allRunning": "S’estan desant ({saved}/{total})…",
+  "offline.allAria": "Fes disponibles sense connexió els elements pendents ({count})",
+  "offline.allMissingOne": "Falta descarregar 1 element",
+  "offline.allMissingMany": "Falten {count} elements per descarregar",
+  "offline.allQuota": "No hi ha prou espai al dispositiu. S’ha aturat la còpia sense connexió.",
+  "offline.allFinishedOne": "S’ha desat 1 element per a ús sense connexió",
+  "offline.allFinishedMany": "S’han desat {count} elements per a ús sense connexió",
+  "offline.allFailedOne": "No s’ha pogut desar 1 element",
+  "offline.allFailedMany": "No s’han pogut desar {count} elements",
   "offline.available": "Disponible sense connexió",
   "offline.savingProgress":
     "S’està enviant el fitxer en lots… {percent} %",

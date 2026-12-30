@@ -10,7 +10,7 @@ import type {
 import { formatDuration } from "../lib";
 import { useI18n } from "../i18n";
 import { formatFromSelector, isAudioFormat } from "../lib/formats";
-import { extensionOf } from "../lib/trackDisplay";
+import { extensionOf, mediaTypeFor } from "../lib/trackDisplay";
 import {
   deletePlaylist,
   downloadPlaylistZip,
@@ -30,6 +30,7 @@ import Spinner from "../components/Spinner";
 import EmptyState from "../components/EmptyState";
 import ConfirmDialog from "../components/ConfirmDialog";
 import OfflineButton from "../components/OfflineButton";
+import OfflineAllButton from "../components/OfflineAllButton";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
@@ -37,6 +38,7 @@ import { startDeviceTransfer } from "../downloads/transfers";
 import TransferProgressInline from "../components/TransferProgressInline";
 import { useMediaToken } from "../lib/useMediaToken";
 import { isOffline } from "../offline/status";
+import type { OfflineBatchItem } from "../offline/batch";
 import { usePlayer } from "../player/PlayerProvider";
 import { setActivePlaylistTitle } from "../navigation";
 
@@ -203,6 +205,30 @@ export default function PlaylistDetail() {
     }, 3000);
     return () => window.clearInterval(interval);
   }, [shouldPoll, refresh]);
+
+  // Every item, as the bulk offline action sees it: the rows with no asset are
+  // what keep a playlist from reading as fully available offline. The kind is
+  // per row, from the same adapter the player queue uses, so a playlist whose
+  // format was switched mid-life labels each copy correctly.
+  const offlineItems = useMemo<OfflineBatchItem[]>(
+    () =>
+      items.map((item) => ({
+        assetId: item.asset_id,
+        title: item.title,
+        kind:
+          mediaTypeFor(
+            playlistItemToTrack(
+              item,
+              detail?.format_selector ?? "",
+              detail?.channel ?? "",
+              detail?.title ?? "",
+            ),
+          ) === "video"
+            ? "video"
+            : "audio",
+      })),
+    [detail?.channel, detail?.format_selector, detail?.title, items],
+  );
 
   const startJob = useCallback(
     async (payload: CreateDownloadPayload, busyKey: string) => {
@@ -402,6 +428,7 @@ export default function PlaylistDetail() {
             </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-2">
+              <OfflineAllButton items={offlineItems} />
               {readyCount > 0 ? (
                 // The ZIP is built on demand by the backend and requires the
                 // bearer token, so fetch it through the authenticated client
