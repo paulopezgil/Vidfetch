@@ -13,6 +13,7 @@ import GroupEditDialog, {
 import Icon from "../components/Icon";
 import IconButton from "../components/IconButton";
 import Menu from "../components/Menu";
+import OfflineAllButton from "../components/OfflineAllButton";
 import NowPlayingIndicator from "../components/NowPlayingIndicator";
 import SegmentedButton from "../components/SegmentedButton";
 import Spinner from "../components/Spinner";
@@ -26,6 +27,7 @@ import { startDeviceTransfer } from "../downloads/transfers";
 import TransferProgressInline from "../components/TransferProgressInline";
 import { useImageCache } from "../offline/images";
 import { useOfflineMenuAction } from "../components/useOfflineMenuAction";
+import type { OfflineBatchItem } from "../offline/batch";
 
 type GroupTab = "artists" | "albums";
 
@@ -163,6 +165,16 @@ export default function ArtistsAlbums({
     ? groups.find((group) => group.name === selected) ?? null
     : null;
 
+  // Everything in the open album (or artist) that can be cached locally.
+  const groupOfflineItems = useMemo<OfflineBatchItem[]>(() => {
+    if (!selectedGroup) return [];
+    return selectedGroup.tracks.flatMap((track) => {
+      const kind = mediaTypeFor(track);
+      if (kind === "image" || !track.asset_id) return [];
+      return [{ assetId: track.asset_id, title: track.title, kind }];
+    });
+  }, [selectedGroup]);
+
   const changeTab = useCallback((value: string) => {
     setTab(value === "albums" ? "albums" : "artists");
     setSelected(null);
@@ -278,6 +290,7 @@ export default function ArtistsAlbums({
                     )}
                   </p>
                 </div>
+                <OfflineAllButton items={groupOfflineItems} />
                 <Menu
                   label={t("common.moreActions")}
                   actions={[

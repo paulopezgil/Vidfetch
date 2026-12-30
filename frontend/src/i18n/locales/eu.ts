@@ -185,6 +185,15 @@ export const eu = {
     "Nabigatzaile honek ez du uzten multimedia lineaz kanpo entzuteko gordetzen.",
   "offline.saveFailed":
     "Ezin izan da fitxategia lineaz kanpo entzuteko gorde.",
+  "offline.allAction": "Egin ezazu erabilgarri konexiorik gabe",
+  "offline.allPartial": "Egin erabilgarri ({saved}/{total})",
+  "offline.allRunning": "Gordetzen ({saved}/{total})…",
+  "offline.allDone": "Erabilgarri konexiorik gabe",
+  "offline.allAria": "Egin itzazu erabilgarri konexiorik gabe falta diren elementuak ({count})",
+  "offline.allFinishedOne": "1 element gorde da konexiorik gabeko erabilerarako",
+  "offline.allFinishedMany": "{count} element gorde dira konexiorik gabeko erabilerarako",
+  "offline.allFailedOne": "Ezin izan da 1 element gorde",
+  "offline.allFailedMany": "Ezin izan dira {count} element gorde",
   "offline.available": "Lineaz kanpo erabilgarri",
   "offline.savingProgress":
     "Fitxategia zatitan bidaltzen ari da… {percent} %",

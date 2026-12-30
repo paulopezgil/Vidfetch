@@ -185,6 +185,15 @@ export const ar = {
   "offline.storageUnavailable":
     "هذا المتصفح لا يسمح بحفظ الوسائط للاستماع دون اتصال.",
   "offline.saveFailed": "تعذّر حفظ الملف للاستماع دون اتصال.",
+  "offline.allAction": "اجعله متاحًا دون اتصال",
+  "offline.allPartial": "اجعله متاحًا ({saved}/{total})",
+  "offline.allRunning": "جارٍ الحفظ ({saved}/{total})…",
+  "offline.allDone": "متاح دون اتصال",
+  "offline.allAria": "اجعل العناصر المتبقية متاحة دون اتصال ({count})",
+  "offline.allFinishedOne": "تم حفظ عنصر واحد للاستخدام دون اتصال",
+  "offline.allFinishedMany": "تم حفظ {count} عناصر للاستخدام دون اتصال",
+  "offline.allFailedOne": "تعذّر حفظ عنصر واحد",
+  "offline.allFailedMany": "تعذّر حفظ {count} عناصر",
   "offline.available": "متاح دون اتصال",
   "offline.savingProgress":
     "جارٍ إرسال الملف على دفعات… {percent} %",
