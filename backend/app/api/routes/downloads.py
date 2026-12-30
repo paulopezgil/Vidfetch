@@ -18,6 +18,8 @@ from ...core.config import Settings
 from ...core.db import DB_UNAVAILABLE, Database
 from ...models.schemas import (
     DownloadJobList,
+    SearchResultListOut,
+    SearchResultOut,
     DownloadJobOut,
     DownloadRequest,
     InfoOut,
@@ -25,7 +27,7 @@ from ...models.schemas import (
     JobStatus,
     ProfileOut,
 )
-from ...services import jobs, ytdlp
+from ...services import jobs, search, ytdlp
 from ...services.options import options_hash
 from ..deps import get_db, get_settings, require_approved
 from ..errors import ApiError
@@ -65,6 +67,33 @@ async def resolve_info(
             "info_failed",
             "The site returned metadata that could not be understood.",
         ) from exc
+
+
+@router.get("/api/search", response_model=SearchResultListOut)
+async def search_youtube(
+    q: str = Query(default=""),
+    limit: int | None = Query(default=None),
+    profile: ProfileOut = Depends(require_approved),
+    settings: Settings = Depends(get_settings),
+) -> SearchResultListOut:
+    """Search YouTube (#53).
+
+    The query is data, never a URL: the server builds the ``ytsearch`` target,
+    so this endpoint cannot be pointed at another host. Failures are reported
+    as clean API errors; the frontend retries quietly and only ever shows its
+    own single late message.
+    """
+    try:
+        items = await run_in_threadpool(search.search, q, settings, limit=limit)
+    except search.SearchDisabled as exc:
+        raise ApiError(404, "search_disabled", "Search is not enabled.") from exc
+    except ytdlp.DownloadError as exc:
+        status = 400 if exc.code == "invalid_query" else 502
+        raise ApiError(status, exc.code, exc.message) from exc
+    return SearchResultListOut(
+        query=search.normalize_query(q),
+        items=[SearchResultOut.model_validate(item) for item in items],
+    )
 
 
 @router.post("/api/downloads", response_model=DownloadJobOut)
