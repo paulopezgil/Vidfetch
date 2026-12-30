@@ -90,11 +90,14 @@ export function useYouTubeSearch(
 
   useEffect(() => {
     // Any change of the field invalidates a run still in flight, so a slow
-    // answer can never land on text the user has already moved past.
+    // answer can never land on text the user has already moved past. The
+    // previous run's marker is cleared too: the change already killed that
+    // run, so the debounced timer must be free to start a fresh one even when
+    // the edited text normalizes to the same query (e.g. a trailing space).
     runIdRef.current += 1;
+    lastRunRef.current = null;
     if (!isSearchableQuery(input)) {
       // A link, an empty field or a one-character query: no search.
-      lastRunRef.current = null;
       onQueryChangeRef.current?.("");
       dispatch({ type: "reset" });
       return;

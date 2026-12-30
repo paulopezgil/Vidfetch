@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { FormatName, InfoResult, OperationType } from "../types";
 import type {
@@ -12,6 +12,7 @@ import {
   dashboardReducer,
   initialDashboardState,
 } from "../lib/dashboardState";
+import { isHttpUrl } from "../lib/search";
 import { useYouTubeSearch } from "../lib/useYouTubeSearch";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
@@ -79,6 +80,9 @@ export default function Dashboard() {
   // The last query that produced results, so a link preview can offer a way
   // back to them (the search itself is served from the server cache).
   const lastQueryRef = useRef("");
+  // The ?q= value we last wrote ourselves, so the sync effect below can tell
+  // our own writes apart from browser back/forward navigation.
+  const lastParamsQueryRef = useRef(searchParams.get("q") ?? "");
 
   const {
     state: searchState,
@@ -87,10 +91,28 @@ export default function Dashboard() {
   } = useYouTubeSearch(url, {
     onQueryChange: (query) => {
       if (query) lastQueryRef.current = query;
-      setSearchParams(query ? { q: query } : {}, { replace: true });
+      lastParamsQueryRef.current = query;
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          if (query) next.set("q", query);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      );
     },
   });
   const searchActive = searchState.status !== "idle";
+
+  // Browser back/forward to a different ?q= restores that query into the
+  // field; our own writes are already reflected and are skipped.
+  useEffect(() => {
+    const query = searchParams.get("q") ?? "";
+    if (query === lastParamsQueryRef.current) return;
+    lastParamsQueryRef.current = query;
+    dispatch({ type: "typing", url: query });
+  }, [searchParams]);
 
   // The two finished sections. Per-song child jobs are left out: the playlist
   // row already carries their state and progress, so a failed playlist must not
@@ -237,7 +259,8 @@ export default function Dashboard() {
   /** Open a search result in the normal info-and-download flow. */
   const handleOpenResult = useCallback(
     (result: SearchResult) => {
-      void handleFetch(result.webpage_url);
+      // Defense in depth: only ever fetch an http(s) URL.
+      if (isHttpUrl(result.webpage_url)) void handleFetch(result.webpage_url);
     },
     [handleFetch],
   );
@@ -256,7 +279,10 @@ export default function Dashboard() {
         onChange={(next) => dispatch({ type: "typing", url: next })}
         onFetch={handleFetch}
         onSearch={submitSearch}
-        loading={infoLoading || searchState.status === "loading"}
+        // Only the link flow disables the button: during a search's quiet
+        // retries the skeletons are the loading indicator, and the field must
+        // stay usable for the whole retry window.
+        loading={infoLoading}
         error={searchActive ? null : infoError}
       />
 

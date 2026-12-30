@@ -310,14 +310,11 @@ export const eu = {
   "search.untitled": "Izenbururik gabe",
   "search.loading": "Bilatzen…",
   "search.retry": "Saiatu berriro",
+  "search.tooShort": "Idatzi gutxienez 2 karaktere bilatzeko.",
 
   // ── url.* ─────────────────────────────────────────────────────────────────
   "url.required":
     "Sartu bideo edo erreprodukzio-zerrenda baten URLa.",
-  "url.invalid": "Sartu baliozko http(s) URLa.",
-  "url.label": "Bideo edo erreprodukzio-zerrendaren URLa",
-  "url.placeholder": "Itsatsi bideo edo erreprodukzio-zerrenda baten URLa",
-  "url.submit": "Lortu informazioa",
 
   // ── transfers.* ───────────────────────────────────────────────────────────
   "transfers.queued": "Zain",

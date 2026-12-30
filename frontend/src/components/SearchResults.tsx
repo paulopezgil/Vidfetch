@@ -113,14 +113,22 @@ export default function SearchResults({
   const { t } = useI18n();
   if (state.status === "idle") return null;
 
+  // The live region is driven by the completed state, not the keystrokes, so
+  // it announces once per finished search. The query is part of the text so
+  // two searches with the same count still produce a change (and a failure is
+  // announced too, not just shown visually).
   const announcement =
     state.status === "results"
-      ? state.items.length === 1
-        ? t("search.resultCountOne")
-        : t("search.resultCount", { count: state.items.length })
+      ? `${
+          state.items.length === 1
+            ? t("search.resultCountOne")
+            : t("search.resultCount", { count: state.items.length })
+        } «${state.query}»`
       : state.status === "empty"
         ? t("search.empty", { query: state.query })
-        : "";
+        : state.status === "gaveUp"
+          ? t("search.gaveUp")
+          : "";
 
   return (
     <section aria-label={t("search.fieldLabel")} className="space-y-3">

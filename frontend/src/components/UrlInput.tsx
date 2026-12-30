@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useI18n } from "../i18n";
-import { searchInputKind } from "../lib/search";
+import { isSearchableQuery, searchInputKind } from "../lib/search";
 import ErrorBanner from "./ErrorBanner";
 import SearchBar from "./SearchBar";
 
@@ -41,6 +41,10 @@ export default function UrlInput({
     const text = value.trim();
     if (!text) {
       setLocalError(t("url.required"));
+      return;
+    }
+    if (kind === "search" && !isSearchableQuery(text)) {
+      setLocalError(t("search.tooShort"));
       return;
     }
     setLocalError(null);

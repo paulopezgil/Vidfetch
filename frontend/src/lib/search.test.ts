@@ -268,9 +268,12 @@ describe("videoIdFromUrl", () => {
     expect(videoIdFromUrl("https://www.youtube.com/embed/abc12345678")).toBe("abc12345678");
   });
 
-  it("returns null for non-video URLs and junk", () => {
+  it("returns null for non-YouTube hosts, non-video URLs and junk", () => {
     expect(videoIdFromUrl("https://www.youtube.com/playlist?list=PL123")).toBeNull();
-    expect(videoIdFromUrl("https://example.com/watch?v=abc12345678")).toBe("abc12345678");
+    // A lookalike URL on another host is not a YouTube video id: vidfetch
+    // downloads from many platforms, and the id match must not false-positive.
+    expect(videoIdFromUrl("https://example.com/watch?v=abc12345678")).toBeNull();
+    expect(videoIdFromUrl("https://evil.example/shorts/abc12345678")).toBeNull();
     expect(videoIdFromUrl("not a url")).toBeNull();
   });
 });

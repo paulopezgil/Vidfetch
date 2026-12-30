@@ -328,13 +328,10 @@ export const ca = {
   "search.untitled": "Sense títol",
   "search.loading": "S'està cercant…",
   "search.retry": "Torna-ho a provar",
+  "search.tooShort": "Escriu almenys 2 caràcters per cercar.",
 
   // ── url.* — URL input copy ────────────────────────────────────────────────
   "url.required": "Introdueix una URL de vídeo o de llista de reproducció.",
-  "url.invalid": "Introdueix una URL http(s) vàlida.",
-  "url.label": "URL de vídeo o de llista de reproducció",
-  "url.placeholder": "Enganxa una URL de vídeo o de llista de reproducció",
-  "url.submit": "Obtén la informació",
 
   // ── transfers.* — chunked device/offline hand-off ─────────────────────────
   "transfers.queued": "En cua",

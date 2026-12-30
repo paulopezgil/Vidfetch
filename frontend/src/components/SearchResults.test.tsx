@@ -111,7 +111,7 @@ describe("SearchResults", () => {
     expect(markup).toContain(esc(translate("search.loading")));
   });
 
-  it("announces the result count once per finished search", () => {
+  it("puts the result count and query in the live region (markup-level check)", () => {
     const markup = render({
       status: "results",
       query: "daft punk",
@@ -119,8 +119,11 @@ describe("SearchResults", () => {
       attempt: 0,
     });
 
+    // SSR markup cannot verify announcement timing; it pins that the live
+    // region carries the count and the query, so different queries produce
+    // different text.
     expect(markup).toContain(
-      translate("search.resultCount", { count: 2 }),
+      esc(`${translate("search.resultCount", { count: 2 })} «daft punk»`),
     );
     expect(markup).toContain("A song");
     expect(markup).toContain("Another");
@@ -195,5 +198,11 @@ describe("SearchResults", () => {
     expect(markup).toContain(esc(translate("search.gaveUp")));
     expect(markup).toContain(esc(translate("search.retry")));
     expect(markup).toContain("<button");
+    // The failure is announced in the live region too, not only shown.
+    expect(markup).toContain('aria-live="polite"');
+    const liveRegion = markup.match(
+      /<p aria-live="polite"[^>]*>([^<]*)<\/p>/,
+    );
+    expect(liveRegion?.[1]).toContain("YouTube");
   });
 });

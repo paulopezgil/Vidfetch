@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n";
+import { isHttpUrl } from "../lib/search";
 import { usePlayer } from "../player/PlayerProvider";
 import type { SearchResult } from "../types/v2";
 import Icon from "./Icon";
@@ -41,7 +42,7 @@ let apiPromise: Promise<YTNamespace> | null = null;
 /** Load the YouTube IFrame API once and resolve when `YT.Player` exists. */
 function loadYouTubeIframeAPI(): Promise<YTNamespace> {
   if (apiPromise) return apiPromise;
-  apiPromise = new Promise((resolve, reject) => {
+  const promise = new Promise<YTNamespace>((resolve, reject) => {
     if (window.YT?.Player) {
       resolve(window.YT);
       return;
@@ -55,10 +56,19 @@ function loadYouTubeIframeAPI(): Promise<YTNamespace> {
     const script = document.createElement("script");
     script.src = "https://www.youtube.com/iframe_api";
     script.async = true;
-    script.onerror = () => reject(new Error("Could not load the YouTube player"));
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("Could not load the YouTube player"));
+    };
     document.head.appendChild(script);
   });
-  return apiPromise;
+  apiPromise = promise;
+  // A transient network failure must not poison every future preview: drop
+  // the rejected promise so the next mount retries the load.
+  promise.catch(() => {
+    if (apiPromise === promise) apiPromise = null;
+  });
+  return promise;
 }
 
 /**
@@ -111,9 +121,14 @@ export default function YouTubePreviewDialog({
           videoId,
           playerVars: { autoplay: 1, rel: 0 },
           events: {
-            // Any player error means the preview cannot play: show the
-            // fallback message rather than a black rectangle.
-            onError: () => setBlocked(true),
+            // Any player error means the preview cannot play: tear the
+            // player down and show the fallback message rather than a black
+            // rectangle.
+            onError: () => {
+              playerRef.current?.destroy();
+              playerRef.current = null;
+              setBlocked(true);
+            },
           },
         });
       })
@@ -193,6 +208,17 @@ export default function YouTubePreviewDialog({
         </div>
 
         <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+          {/* The mount node is never conditionally removed or re-attributed:
+              the IFrame API replaces it with an <iframe> in the real DOM, and
+              React removing or updating that exact node would crash. The
+              blocked fallback is a sibling; visibility is toggled on the
+              wrapper, which React owns outright. */}
+          <div className={blocked ? "hidden" : ""}>
+            <div
+              ref={mountRef}
+              className="aspect-video w-full rounded-lg bg-black"
+            />
+          </div>
           {blocked ? (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-lg bg-surface-container p-6 text-center">
               <Icon
@@ -203,24 +229,21 @@ export default function YouTubePreviewDialog({
                 {t("search.previewBlocked")}
               </p>
             </div>
-          ) : (
-            <div
-              ref={mountRef}
-              className="aspect-video w-full rounded-lg bg-black"
-            />
-          )}
+          ) : null}
           <p className="mt-3 text-body-small text-on-surface-variant">
             {t("search.previewNote")}
           </p>
-          <a
-            href={result.webpage_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-3 inline-flex items-center gap-2 rounded-full border border-outline px-4 py-2 text-label-large text-on-surface-variant hover:bg-on-surface/8 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Icon name="open_in_new" className="text-[18px]" />
-            {t("search.openOnYouTube")}
-          </a>
+          {isHttpUrl(result.webpage_url) ? (
+            <a
+              href={result.webpage_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex items-center gap-2 rounded-full border border-outline px-4 py-2 text-label-large text-on-surface-variant hover:bg-on-surface/8 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Icon name="open_in_new" className="text-[18px]" />
+              {t("search.openOnYouTube")}
+            </a>
+          ) : null}
         </div>
       </div>
     </div>

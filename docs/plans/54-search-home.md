@@ -68,10 +68,19 @@ Previous results stay visible while a new query loads.
 
 - `npx vitest run`: pure-logic tests (reducer transitions incl. stale-action
   ignore, gave-up threshold, retry runner with fake sleep/shouldStop, URL id
-  extraction, job matching) and SSR markup tests for `SearchResults`.
+  extraction, job matching), hook tests with `react-test-renderer` + fake
+  timers (debounce, submit dedup, the same-query-edit restart, stale-run
+  silence, gave-up + retry, unmount mid-retry, link input), and SSR markup
+  tests for `SearchResults` and `UrlInput`.
 - `npx tsc --noEmit` and `npm run build` clean.
-- Mutation checks: removing the stale-action guard, the gave-up threshold or
-  the playlist-item exclusion each fails its specific test; reverted after.
+- Mutation checks: removing the stale-action guard, the gave-up threshold, the
+  playlist-item exclusion or the same-query-edit fix each fails its specific
+  test; reverted after.
+- Adversarial review round 1 findings (stuck-loading race on same-query edits,
+  dialog mount-node crash on the blocked path, rejected API loader cached
+  forever, ungated video-id hosts, unannounced failures, disabled submit
+  during retries, unvalidated preview URLs, back/forward `?q=` sync, dead
+  i18n keys) are all fixed and pinned by the tests above.
 
 ## Out of scope
 

@@ -171,6 +171,18 @@ export async function runSearchWithRetries(
 // "Already downloading" matching
 // ---------------------------------------------------------------------------
 
+/** Hosts whose URLs can carry a YouTube video id. */
+function isYouTubeHost(host: string): boolean {
+  return (
+    host === "youtu.be" ||
+    host.endsWith(".youtu.be") ||
+    host === "youtube.com" ||
+    host.endsWith(".youtube.com") ||
+    host === "youtube-nocookie.com" ||
+    host.endsWith(".youtube-nocookie.com")
+  );
+}
+
 /** The YouTube video id inside a watch/share/shorts/embed URL, when present. */
 export function videoIdFromUrl(value: string): string | null {
   let url: URL;
@@ -180,6 +192,7 @@ export function videoIdFromUrl(value: string): string | null {
     return null;
   }
   const host = url.hostname.toLowerCase();
+  if (!isYouTubeHost(host)) return null;
   if (host === "youtu.be" || host.endsWith(".youtu.be")) {
     return url.pathname.split("/").filter(Boolean)[0] ?? null;
   }
