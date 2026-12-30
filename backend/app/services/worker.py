@@ -518,6 +518,10 @@ class Worker:
         job that already used its attempts is terminal.
         """
         key = str(job.get("id"))
+        if job.get("cancel_requested"):
+            # The user cancelled while this attempt was running: that wins.
+            await self.jobs.mark_cancelled(self.db, key)
+            return
         used = int(job.get("attempts") or 0)
         if retryable and used < self.job_auto_retries:
             try:

@@ -282,7 +282,11 @@ export default function JobCard({
                   size="sm"
                   onClick={handleRetry}
                   disabled={retrying || deleting}
-                  aria-label={t("job.retryAria", { title })}
+                  aria-label={
+                    retrying
+                      ? t("job.retrying")
+                      : t("job.retryAria", { title })
+                  }
                 >
                   {retrying ? (
                     <Spinner className="text-[18px]" />
@@ -300,7 +304,11 @@ export default function JobCard({
                   size="sm"
                   onClick={handleDelete}
                   disabled={retrying || deleting}
-                  aria-label={t("job.deleteAria", { title })}
+                  aria-label={
+                    deleting
+                      ? t("job.deleting")
+                      : t("job.deleteAria", { title })
+                  }
                 >
                   {deleting ? (
                     <Spinner className="text-[18px]" />

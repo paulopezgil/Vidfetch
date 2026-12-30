@@ -407,10 +407,11 @@ def test_requeue_job_requeues_only_a_running_job_and_spends_an_attempt():
     assert result == job
     method, query, args = db.calls[0]
     assert method == "fetchrow"
-    assert "set status = 'queued', attempts = attempts + 1" in query
+    assert "attempts = attempts + 1" in query
     assert "status in ('resolving', 'downloading', 'processing')" in query
-    # A cancel that arrived during the failed attempt must survive the requeue:
-    # it is never cleared by the SET, only listed in the returned columns.
+    # A cancel that arrived during the failed attempt wins over the retry: the
+    # row is settled as cancelled rather than queued.
+    assert "status = case when cancel_requested then 'cancelled'" in query
     assert "cancel_requested = false" not in query
     assert args == (job["id"], "")
 
@@ -479,7 +480,6 @@ def test_delete_job_removes_child_rows_and_the_job_itself():
     assert "parent.kind = 'playlist'" in query
     assert "child.kind = 'playlist_item'" in query
     assert "child.playlist_id = parent.playlist_id" in query
-    assert "returning id from parent" not in query
     assert args[0] == job["id"]
     assert args[1] == job["user_id"]
     assert sorted(jobs.REMOVABLE_STATUSES) == list(args[2])

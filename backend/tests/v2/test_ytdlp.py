@@ -1582,10 +1582,15 @@ def test_is_transient_error_keeps_retrying_only_what_can_change():
         ytdlp.friendly_error(RuntimeError("ERROR: Video unavailable"))
     )
     assert not ytdlp.is_transient_error(
-        "This video requires sign-in or age confirmation, which is not supported."
-    )
-    assert not ytdlp.is_transient_error(
         "Not enough disk space to complete the download. Free up space and try again."
+    )
+    assert not ytdlp.is_transient_error("Download produced no result.")
+    assert not ytdlp.is_transient_error("Unsupported format.")
+
+    # YouTube's bot wall raises the same yt-dlp text as an age gate, and it is
+    # rate limiting that clears on its own: keep the retry.
+    assert ytdlp.is_transient_error(
+        "This video requires sign-in or age confirmation, which is not supported."
     )
 
 

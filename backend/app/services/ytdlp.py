@@ -942,12 +942,17 @@ def redact_sensitive(text: str) -> str:
 # fail the same way, so the worker reports them at once instead of retrying.
 _PERMANENT_ERROR_HINTS = (
     "unsupported or invalid url",
+    "unsupported format",
     "ffmpeg is required",
     "not enough disk space",
     "the video is unavailable",
-    "requires sign-in or age confirmation",
+    "produced no result",
+    "no file was produced",
     "requires authentication",
 )
+# Deliberately absent: "sign in to confirm your age". yt-dlp also raises it for
+# YouTube's bot wall, which is rate limiting and does clear on its own — like
+# the 403 message above, it is worth the single automatic retry.
 
 
 def is_transient_error(message: str) -> bool:

@@ -470,18 +470,20 @@ async def requeue_job(
     """Put a running job back in the queue after a transient failure.
 
     This is the automatic retry, not the user's: the attempt counter grows so a
-    job cannot bounce forever. ``cancel_requested`` is deliberately left alone:
-    a cancellation that arrived while the failed attempt was running must still
-    win, and the re-claimed job is cancelled on pickup instead of downloading
-    again.
+    job cannot bounce forever. A cancellation that arrived while the failed
+    attempt was running wins: the job is settled as ``cancelled`` here instead
+    of sitting in the queue until a worker notices the flag, where it would
+    read as an active download the user has to cancel a second time.
     """
     record = await db.fetchrow(
         f"update {db.schema_sql}.download_jobs set "
-        f"status = 'queued', attempts = attempts + 1, progress = 0, "
+        f"status = case when cancel_requested then 'cancelled' else 'queued' "
+        f"end, attempts = attempts + 1, progress = 0, "
         f"downloaded_bytes = 0, total_bytes = 0, speed = 0, "
         f"eta_seconds = null, error = $2, current_item_title = '', "
-        f"current_item_progress = 0, "
-        f"started_at = null, completed_at = null, updated_at = now() "
+        f"current_item_progress = 0, started_at = null, "
+        f"completed_at = case when cancel_requested then now() else null end, "
+        f"updated_at = now() "
         f"where id = $1 and status in "
         f"('resolving', 'downloading', 'processing') "
         f"returning {JOB_COLUMNS}",
@@ -537,9 +539,11 @@ async def delete_job(
 ) -> bool:
     """Delete one of the caller's failed or cancelled jobs.
 
-    A ``playlist`` job takes its per-item child rows with it: those are the
-    history of that run, and the only rows that delete is ever allowed to touch
-    besides the job itself. Deleting one item row leaves its siblings alone.
+    A ``playlist`` job takes the playlist's per-item rows with it — every
+    ``playlist_item`` row of that playlist for the same user, which may include
+    rows a later run of the same playlist wrote — and those are the only rows
+    this delete is ever allowed to touch besides the job itself. Deleting one
+    item row leaves its siblings alone.
     Shared media is never deleted here — the cache belongs to everyone who
     downloaded the same asset.
 

@@ -499,20 +499,17 @@ def test_cancel_that_arrives_during_the_failed_attempt_wins_over_the_retry(
     def failing_download(
         url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None
     ):
-        # The user cancels while this attempt is running, then it fails.
+        # The user cancels while this attempt is running, then it fails. The
+        # worker holds the claimed row, so both copies carry the flag.
+        job["cancel_requested"] = True
         jobs.rows[str(job["id"])]["cancel_requested"] = True
         raise ytdlp_service.DownloadError("Network error while contacting the site.")
 
     worker = _worker(tmp_path, jobs, assets, _fake_ytdlp(download=failing_download))
 
     run(worker.process_job(job))
-    requeued = dict(jobs.rows[str(job["id"])])
-    assert requeued["status"] == "queued"
-    assert requeued["cancel_requested"] is True
 
-    # The dispatcher claims the re-queued row: the cancellation is honoured.
-    run(worker.process_job(requeued))
-
+    assert jobs.requeues == []
     assert jobs.rows[str(job["id"])]["status"] == "cancelled"
 
 
