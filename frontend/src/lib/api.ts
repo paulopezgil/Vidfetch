@@ -688,6 +688,21 @@ export function cancelDownload(jobId: string): Promise<DownloadJob> {
   );
 }
 
+/** `POST /api/downloads/{job_id}/retry` — re-queue a failed download. */
+export function retryDownload(jobId: string): Promise<DownloadJob> {
+  return apiFetch<DownloadJob>(
+    `/downloads/${encodeURIComponent(jobId)}/retry`,
+    { method: "POST" },
+  );
+}
+
+/** `DELETE /api/downloads/{job_id}` — drop a failed download from history. */
+export async function deleteDownload(jobId: string): Promise<void> {
+  await apiFetch<void>(`/downloads/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+  });
+}
+
 export interface TrackQuery {
   limit?: number;
   offset?: number;

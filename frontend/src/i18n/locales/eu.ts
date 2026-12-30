@@ -151,6 +151,10 @@ export const eu = {
   "dashboard.downloadStarted": "Deskarga hasita",
   "dashboard.downloadFailed": "Ezin izan da deskarga hasi",
   "dashboard.cancelFailed": "Ezin izan da deskarga bertan behera utzi",
+  "dashboard.retryStarted": "Deskarga berriro saiatzen",
+  "dashboard.retryFailed": "Ezin izan da deskarga berriro saiatu",
+  "dashboard.deleted": "Deskarga ezabatuta",
+  "dashboard.deleteFailed": "Ezin izan da deskarga ezabatu",
   "dashboard.emptyTitle": "Oraindik ez dago aurreikusteko ezer",
   "dashboard.emptyBody":
     "Itsatsi bideo edo erreprodukzio-zerrenda baten URLa goian, xehetasunak berrikusteko deskargatu aurretik.",
@@ -159,7 +163,7 @@ export const eu = {
     "Itsatsi plataforma hauetako edozeinen esteka, edo yt-dlp-rekin bateragarria den beste edozein gunetakoa, hasteko.",
   "dashboard.activeDownloads": "Deskarga aktiboak",
   "dashboard.noActive": "Ez dago deskarga aktiborik.",
-  "dashboard.failedDownloads": "Huts egindako deskargak",
+  "dashboard.failedDownloads": "Huts egindako edo bertan behera utzitako deskargak",
   "dashboard.recentlyFinished": "Duela gutxi amaituta",
 
   // ── offline.* ─────────────────────────────────────────────────────────────
@@ -256,6 +260,20 @@ export const eu = {
   "job.songProgressAria": "{index}. abestiaren aurrerapena",
   "job.etaRemaining": "{eta} falta dira",
   "job.failed": "Ezin izan da fitxategia prestatu.",
+  "job.cancelledHint": "Deskarga bertan behera utzita. Berriro saia dezakezu edo ezaba dezakezu.",
+  "job.retryAria": "Saiatu berriro: {title}",
+  "job.retrying": "Berriro saiatzen…",
+  "job.deleteAria": "Ezabatu: {title}",
+  "job.deleting": "Ezabatzen…",
+  "job.playlistTally": "{ready}/{total}",
+  "job.playlistTallyAria": "{ready}/{total} elementu prest",
+  "job.openPlaylist": "Ireki erreprodukzio-zerrenda",
+  "job.showItems": "Erakutsi elementuak",
+  "job.hideItems": "Ezkutatu elementuak",
+  "job.itemsLoading": "Elementuak kargatzen…",
+  "job.itemsFailed": "Ezin izan dira zerrendako elementuak kargatu.",
+  "job.itemsEmpty": "Zerrenda honek ez du elementurik.",
+  "job.retryItemAria": "Saiatu berriro: {title}",
 
   // ── progress.* ────────────────────────────────────────────────────────────
   "progress.label": "Aurrerapena",

@@ -30,8 +30,8 @@ const RECENT_LIMIT = 3;
 
 /** The two lists the Downloads tab renders below the active downloads. */
 export interface DownloadListSections {
-  /** Every download that failed, however old. */
-  failed: DownloadJob[];
+  /** Every download that failed or was cancelled, however old. */
+  unsuccessful: DownloadJob[];
   /** The newest ready downloads of the last few minutes. */
   recent: DownloadJob[];
 }
@@ -66,10 +66,59 @@ export function downloadListSections(
   const listed = finishedJobs.filter((job) => job.kind !== "playlist_item");
 
   return {
-    failed: listed.filter((job) => job.status === "failed"),
+    // Cancelled jobs belong here as well: they are just as unfinished as a
+    // failure, and this section is the only place that can retry or delete
+    // them.
+    unsuccessful: listed.filter((job) => isRetryableJob(job)),
     recent: listed
       .filter((job) => job.status === "ready" && isRecentJob(job, now))
       .sort((a, b) => finishedStamp(b) - finishedStamp(a))
       .slice(0, RECENT_LIMIT),
   };
+}
+
+/** How far a playlist download got, in the terms the Downloads tab shows. */
+export type PlaylistTallyState = "complete" | "partial" | "pending";
+
+export interface PlaylistTally {
+  total: number;
+  ready: number;
+  failed: number;
+  state: PlaylistTallyState;
+}
+
+/**
+ * The item tally of a `playlist` job.
+ *
+ * `ready_item_count` and `failed_item_count` come from the API; a job whose
+ * backend predates them reports 0/0, which reads as "pending" here rather than
+ * claiming the playlist is complete.
+ */
+export function playlistTally(
+  job: Pick<
+    DownloadJob,
+    "item_count" | "ready_item_count" | "failed_item_count"
+  >,
+): PlaylistTally {
+  const total = Math.max(0, job.item_count || 0);
+  const ready = Math.min(Math.max(0, job.ready_item_count || 0), total);
+  const failed = Math.min(
+    Math.max(0, job.failed_item_count || 0),
+    total - ready,
+  );
+  // Anything that is not "every item ready" is amber, including a playlist
+  // where every item failed: a grey "0/12" next to a red FAILED chip would say
+  // two different things about the same run.
+  const state: PlaylistTallyState =
+    total > 0 && ready >= total
+      ? "complete"
+      : ready > 0 || failed > 0
+        ? "partial"
+        : "pending";
+  return { total, ready, failed, state };
+}
+
+/** Whether a finished job can be re-queued from the Downloads tab. */
+export function isRetryableJob(job: Pick<DownloadJob, "status">): boolean {
+  return job.status === "failed" || job.status === "cancelled";
 }

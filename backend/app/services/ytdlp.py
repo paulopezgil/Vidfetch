@@ -938,6 +938,37 @@ def redact_sensitive(text: str) -> str:
     return _SENSITIVE_QUERY_RE.sub(lambda match: f"{match.group(1)}=***", text)
 
 
+# Friendly messages whose cause cannot be fixed by trying again: the file will
+# fail the same way, so the worker reports them at once instead of retrying.
+_PERMANENT_ERROR_HINTS = (
+    "unsupported or invalid url",
+    "unsupported format",
+    "ffmpeg is required",
+    "not enough disk space",
+    "the video is unavailable",
+    "produced no result",
+    "no file was produced",
+    "requires authentication",
+)
+# Deliberately absent: "sign in to confirm your age". yt-dlp also raises it for
+# YouTube's bot wall, which is rate limiting and does clear on its own — like
+# the 403 message above, it is worth the single automatic retry.
+
+
+def is_transient_error(message: str) -> bool:
+    """Whether retrying the same download could plausibly succeed.
+
+    Used to decide the single automatic retry of a failed job. Rate limits and
+    network errors are worth one more attempt; a removed video or a missing
+    FFmpeg never will be, and re-queuing them just delays the failure the user
+    needs to see.
+    """
+    low = (message or "").lower()
+    if any(hint in low for hint in _PERMANENT_ERROR_HINTS):
+        return False
+    return True
+
+
 def friendly_error(exc: Exception) -> str:
     """Translate a raw yt-dlp error into an actionable, redacted message."""
     msg = str(exc)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 
@@ -254,6 +255,233 @@ def test_mark_failed_bounds_the_stored_message(db_run):
             assert failed["status"] == "failed"
             assert len(failed["error"]) == 500
             assert failed["completed_at"] is not None
+        finally:
+            await cleanup_test_data(db, profiles=[owner])
+
+    db_run(scenario)
+
+
+# ---------------------------------------------------------------------------
+# retry, delete and the playlist item tally (#49)
+# ---------------------------------------------------------------------------
+
+
+async def _make_playlist(db, owner) -> dict:
+    """Insert a playlist row owned by ``owner``."""
+    record = await db.fetchrow(
+        f"insert into {db.schema_sql}.playlists "
+        "(user_id, canonical_id, source_url, title, options_hash, "
+        "format_selector, item_count) "
+        "values ($1, $2, $3, $4, $5, $6, $7) returning id",
+        owner["id"],
+        f"youtube-playlist:{uuid4()}",
+        "https://example.test/playlist",
+        "A playlist",
+        "a" * 64,
+        "mp3",
+        2,
+    )
+    assert record is not None
+    return dict(record)
+
+
+async def _make_item(db, owner, playlist, *, position: int, status: str) -> dict:
+    return await jobs.record_playlist_item_job(
+        db,
+        user_id=owner["id"],
+        playlist_id=playlist["id"],
+        source_url=f"https://example.test/watch?v={position}",
+        title=f"Song {position}",
+        options_hash="a" * 64,
+        format_selector="mp3",
+        status=status,
+        item_index=position,
+        item_count=2,
+    )
+
+
+def test_delete_removes_a_playlist_job_with_its_item_rows_only(db_run):
+    """#49: the children delete must fire, and only for that playlist."""
+
+    async def scenario(db):
+        owner = await create_profile(db)
+        other = await create_profile(db)
+        try:
+            playlist = await _make_playlist(db, owner)
+            parent = await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                kind="playlist",
+                source_url="https://example.test/playlist",
+                title="A playlist",
+                options_hash="a" * 64,
+                playlist_id=playlist["id"],
+            )
+            await jobs.update_job(db, parent["id"], status="failed")
+            await _make_item(db, owner, playlist, position=1, status="ready")
+            await _make_item(db, owner, playlist, position=2, status="failed")
+
+            # A per-item row of another user's run, and an unrelated download.
+            await _make_item(db, other, playlist, position=1, status="failed")
+            keep = await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                source_url="https://example.test/watch?v=single",
+                options_hash="b" * 64,
+            )
+
+            assert await jobs.delete_job(db, parent["id"], owner["id"]) is True
+
+            remaining = await db.fetch(
+                f"select id, kind, user_id from {db.schema_sql}.download_jobs "
+                f"where playlist_id = $1 order by kind",
+                playlist["id"],
+            )
+            rows = [dict(row) for row in remaining]
+            # Only the other user's item row survives for this playlist.
+            assert [row["kind"] for row in rows] == ["playlist_item"]
+            assert rows[0]["user_id"] == other["id"]
+
+            still_there = await db.fetchrow(
+                f"select id from {db.schema_sql}.download_jobs where id = $1",
+                keep["id"],
+            )
+            assert still_there is not None
+        finally:
+            await cleanup_test_data(db, profiles=[owner, other])
+
+    db_run(scenario)
+
+
+def test_delete_refuses_a_job_that_is_not_removable(db_run):
+    async def scenario(db):
+        owner = await create_profile(db)
+        try:
+            job = await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                source_url="https://example.test/ready",
+                options_hash="c" * 64,
+            )
+            await jobs.update_job(db, job["id"], status="ready")
+
+            assert await jobs.delete_job(db, job["id"], owner["id"]) is False
+            assert await jobs.get_job(db, job["id"], user_id=owner["id"]) is not None
+        finally:
+            await cleanup_test_data(db, profiles=[owner])
+
+    db_run(scenario)
+
+
+def test_retry_requeues_a_failed_job_and_refuses_a_per_item_row(db_run):
+    async def scenario(db):
+        owner = await create_profile(db)
+        try:
+            job = await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                source_url="https://example.test/retry",
+                options_hash="d" * 64,
+            )
+            await jobs.update_job(db, job["id"], status="failed", attempts=1)
+
+            requeued = await jobs.retry_job(db, job["id"], owner["id"])
+            assert requeued["status"] == "queued"
+            assert requeued["attempts"] == 0
+            assert requeued["error"] == ""
+
+            playlist = await _make_playlist(db, owner)
+            item = await jobs.record_playlist_item_job(
+                db,
+                user_id=owner["id"],
+                playlist_id=playlist["id"],
+                source_url="https://example.test/watch?v=1",
+                title="Song 1",
+                options_hash="d" * 64,
+                status="failed",
+                item_index=1,
+                item_count=2,
+            )
+            # The dispatcher would only fail it again: the service refuses.
+            assert await jobs.retry_job(db, item["id"], owner["id"]) is None
+        finally:
+            await cleanup_test_data(db, profiles=[owner])
+
+    db_run(scenario)
+
+
+def test_requeue_settles_a_cancelled_job_instead_of_queueing_it(db_run):
+    """#49: a cancel during the failed attempt must not come back as queued."""
+
+    async def scenario(db):
+        owner = await create_profile(db)
+        try:
+            cancelled = await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                source_url="https://example.test/cancelled",
+                options_hash="e" * 64,
+            )
+            await jobs.update_job(
+                db,
+                cancelled["id"],
+                status="downloading",
+                cancel_requested=True,
+            )
+
+            row = await jobs.requeue_job(db, cancelled["id"])
+
+            assert row["status"] == "cancelled"
+            assert row["cancel_requested"] is True
+            assert row["attempts"] == 1
+            assert row["completed_at"] is not None
+
+            # An uncancelled job is re-queued as usual.
+            plain = await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                source_url="https://example.test/plain",
+                options_hash="f" * 64,
+            )
+            await jobs.update_job(db, plain["id"], status="downloading")
+            requeued = await jobs.requeue_job(db, plain["id"])
+            assert requeued["status"] == "queued"
+            assert requeued["completed_at"] is None
+        finally:
+            await cleanup_test_data(db, profiles=[owner])
+
+    db_run(scenario)
+
+
+def test_list_jobs_reports_the_playlist_item_tally(db_run):
+    async def scenario(db):
+        owner = await create_profile(db)
+        try:
+            playlist = await _make_playlist(db, owner)
+            await jobs.create_job(
+                db,
+                user_id=owner["id"],
+                kind="playlist",
+                source_url="https://example.test/playlist",
+                title="A playlist",
+                options_hash="a" * 64,
+                playlist_id=playlist["id"],
+            )
+            await _make_item(db, owner, playlist, position=1, status="ready")
+            await _make_item(db, owner, playlist, position=2, status="failed")
+
+            rows, total = await jobs.list_jobs(db, owner["id"])
+            assert total == 1
+            assert rows[0]["ready_item_count"] == 1
+            assert rows[0]["failed_item_count"] == 1
+
+            # A per-item child row reports no tally of its own.
+            item_rows = await db.fetch(
+                f"select {jobs.select_columns(db.schema_sql)} "
+                f"from {db.schema_sql}.download_jobs "
+                f"where kind = 'playlist_item' order by item_index limit 1"
+            )
+            assert dict(item_rows[0])["ready_item_count"] == 0
         finally:
             await cleanup_test_data(db, profiles=[owner])
 

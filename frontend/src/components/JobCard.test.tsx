@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import type { DownloadJob } from "../types/v2";
 import { translate } from "../i18n";
 import JobCard from "./JobCard";
@@ -28,6 +29,8 @@ function makeJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
     item_count: 3,
     current_item_title: "",
     current_item_progress: 50,
+    ready_item_count: 0,
+    failed_item_count: 0,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     started_at: "2026-01-01T00:00:00Z",
@@ -36,8 +39,13 @@ function makeJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
   };
 }
 
-function render(job: DownloadJob): string {
-  return renderToStaticMarkup(<JobCard job={job} />);
+function render(job: DownloadJob, props: Record<string, unknown> = {}): string {
+  // A playlist job links to its playlist page, which needs a router.
+  return renderToStaticMarkup(
+    <MemoryRouter>
+      <JobCard job={job} {...props} />
+    </MemoryRouter>,
+  );
 }
 
 describe("JobCard item wording", () => {
@@ -84,5 +92,97 @@ describe("JobCard item wording", () => {
     expect(markup).not.toContain(
       translate("info.videoCountMany", { count: 3 }),
     );
+  });
+});
+
+describe("JobCard failed-download actions", () => {
+  const noop = () => {};
+
+  it("offers retry and delete on a failed download", () => {
+    // #49: a failed download used to be a dead end in the Downloads tab.
+    const markup = render(
+      makeJob({ status: "failed", kind: "video", error: "Network error" }),
+      { onRetry: noop, onDelete: noop },
+    );
+
+    expect(markup).toContain(translate("common.retry"));
+    expect(markup).toContain(translate("common.delete"));
+    expect(markup).toContain(
+      translate("job.retryAria", { title: "A playlist" }),
+    );
+    expect(markup).toContain(
+      translate("job.deleteAria", { title: "A playlist" }),
+    );
+  });
+
+  it("shows the server's reason instead of the generic failure copy", () => {
+    const markup = render(
+      makeJob({ status: "failed", error: "The video is unavailable." }),
+      { onRetry: noop, onDelete: noop },
+    );
+
+    expect(markup).toContain("The video is unavailable.");
+    expect(markup).not.toContain(translate("job.failed"));
+  });
+
+  it("keeps a failed card action-free when the page passes no handlers", () => {
+    const markup = render(makeJob({ status: "failed" }));
+
+    expect(markup).not.toContain(translate("common.retry"));
+    expect(markup).not.toContain(translate("common.delete"));
+  });
+});
+
+describe("JobCard playlist tally", () => {
+  const finished = {
+    status: "ready" as const,
+    kind: "playlist" as const,
+    playlist_id: "pl-1",
+    item_count: 12,
+    progress: 100,
+  };
+
+  it("counts the ready items of a partial playlist", () => {
+    const markup = render(
+      makeJob({ ...finished, ready_item_count: 7, failed_item_count: 1 }),
+    );
+
+    expect(markup).toContain(
+      translate("job.playlistTally", { ready: 7, total: 12 }),
+    );
+    // Amber, not green: one song of the playlist did not download.
+    expect(markup).toContain(
+      `bg-warning-container text-on-warning-container" title="${translate(
+        "job.playlistTallyAria",
+        { ready: 7, total: 12 },
+      )}"`,
+    );
+  });
+
+  it("marks a fully downloaded playlist as complete", () => {
+    const markup = render(
+      makeJob({ ...finished, ready_item_count: 12, failed_item_count: 0 }),
+    );
+
+    expect(markup).toContain(
+      `bg-success-container text-on-success-container" title="${translate(
+        "job.playlistTallyAria",
+        { ready: 12, total: 12 },
+      )}"`,
+    );
+  });
+
+  it("opens the playlist page from the card title", () => {
+    const markup = render(makeJob({ ...finished, ready_item_count: 12 }));
+
+    expect(markup).toContain('href="/imported/pl-1"');
+  });
+
+  it("hides the item list until the page offers a per-item retry", () => {
+    const withoutHandler = render(makeJob(finished));
+    const withHandler = render(makeJob(finished), { onRetryItem: () => {} });
+
+    expect(withoutHandler).not.toContain(translate("job.showItems"));
+    expect(withHandler).toContain(translate("job.showItems"));
   });
 });

@@ -10,7 +10,13 @@ import {
 } from "react";
 import type { CreateDownloadPayload, DownloadJob } from "../types/v2";
 import { isActiveJob } from "../types/v2";
-import { cancelDownload, createDownload, listDownloads } from "../lib/api";
+import {
+  cancelDownload,
+  createDownload,
+  deleteDownload,
+  listDownloads,
+  retryDownload,
+} from "../lib/api";
 import { translate } from "../i18n";
 
 /** Fast cadence while at least one job is queued or running. */
@@ -37,6 +43,10 @@ export interface DownloadsValue {
   createJob: (payload: CreateDownloadPayload) => Promise<DownloadJob>;
   /** Cancel a job, update it in place, then refresh the list. */
   cancelJob: (jobId: string) => Promise<DownloadJob>;
+  /** Re-queue a failed job, update it in place, then refresh the list. */
+  retryJob: (jobId: string) => Promise<DownloadJob>;
+  /** Drop a failed job from history, locally and on the server. */
+  deleteJob: (jobId: string) => Promise<void>;
 }
 
 const DownloadsContext = createContext<DownloadsValue | null>(null);
@@ -185,6 +195,37 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     [applyJobs, schedule, tick],
   );
 
+  const retryJob = useCallback(
+    async (jobId: string): Promise<DownloadJob> => {
+      const updated = await retryDownload(jobId);
+      if (mountedRef.current) {
+        const next = jobsRef.current.map((item) =>
+          item.id === updated.id ? updated : item,
+        );
+        const known = next.some((item) => item.id === updated.id);
+        applyJobs(known ? next : [updated, ...next]);
+        setError(null);
+        // The job is queued again: poll fast until it settles.
+        schedule();
+      }
+      await tick();
+      return updated;
+    },
+    [applyJobs, schedule, tick],
+  );
+
+  const deleteJob = useCallback(
+    async (jobId: string): Promise<void> => {
+      await deleteDownload(jobId);
+      if (mountedRef.current) {
+        applyJobs(jobsRef.current.filter((item) => item.id !== jobId));
+        setError(null);
+      }
+      await tick();
+    },
+    [applyJobs, tick],
+  );
+
   const activeJobs = useMemo(
     () => jobs.filter((job) => isActiveJob(job.status)),
     [jobs],
@@ -204,6 +245,8 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       refresh,
       createJob,
       cancelJob,
+      retryJob,
+      deleteJob,
     }),
     [
       jobs,
@@ -214,6 +257,8 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       refresh,
       createJob,
       cancelJob,
+      retryJob,
+      deleteJob,
     ],
   );
 

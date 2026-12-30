@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { DownloadJob } from "../types/v2";
-import { downloadListSections, isAudioJob, jobItemNoun } from "./jobs";
+import {
+  downloadListSections,
+  isAudioJob,
+  isRetryableJob,
+  jobItemNoun,
+  playlistTally,
+} from "./jobs";
 
 function makeJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
   return {
@@ -26,6 +32,8 @@ function makeJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
     item_count: 0,
     current_item_title: "",
     current_item_progress: 0,
+    ready_item_count: 0,
+    failed_item_count: 0,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     started_at: null,
@@ -88,7 +96,7 @@ describe("downloadListSections", () => {
     // A playlist download is one playlist job plus one `playlist_item` job per
     // song. The playlist row already carries the state and the progress, so the
     // songs must not appear as extra failed or finished downloads.
-    const { failed, recent } = downloadListSections(
+    const { unsuccessful, recent } = downloadListSections(
       [
         finished("playlist", "failed", 1),
         finished("song-1", "failed", 2, { kind: "playlist_item" }),
@@ -99,12 +107,12 @@ describe("downloadListSections", () => {
       NOW,
     );
 
-    expect(failed.map((job) => job.id)).toEqual(["playlist"]);
+    expect(unsuccessful.map((job) => job.id)).toEqual(["playlist"]);
     expect(recent.map((job) => job.id)).toEqual(["ready-playlist"]);
   });
 
-  it("splits failed from ready and drops cancelled jobs", () => {
-    const { failed, recent } = downloadListSections(
+  it("lists failed and cancelled downloads, and the recent ready ones", () => {
+    const { unsuccessful, recent } = downloadListSections(
       [
         finished("ok-1", "ready", 1),
         finished("bad-1", "failed", 2),
@@ -114,7 +122,7 @@ describe("downloadListSections", () => {
       NOW,
     );
 
-    expect(failed.map((job) => job.id)).toEqual(["bad-1"]);
+    expect(unsuccessful.map((job) => job.id)).toEqual(["bad-1", "gone-1"]);
     expect(recent.map((job) => job.id)).toEqual(["ok-1", "ok-2"]);
   });
 
@@ -177,5 +185,51 @@ describe("downloadListSections", () => {
       "finished-last",
       "finished-first",
     ]);
+  });
+});
+
+describe("playlistTally", () => {
+  it("reports a complete playlist only when every item is ready", () => {
+    expect(
+      playlistTally({ item_count: 12, ready_item_count: 12, failed_item_count: 0 }),
+    ).toEqual({ total: 12, ready: 12, failed: 0, state: "complete" });
+  });
+
+  it("reports a partial playlist while items are missing", () => {
+    expect(
+      playlistTally({ item_count: 12, ready_item_count: 7, failed_item_count: 1 }),
+    ).toEqual({ total: 12, ready: 7, failed: 1, state: "partial" });
+  });
+
+  it("never claims more items than the playlist has", () => {
+    // A stale or unknown backend could report a tally that overshoots.
+    expect(
+      playlistTally({ item_count: 3, ready_item_count: 9, failed_item_count: 9 }),
+    ).toEqual({ total: 3, ready: 3, failed: 0, state: "complete" });
+  });
+
+  it("reports an all-failed playlist as partial, not pending", () => {
+    // A grey "0/12" next to a red FAILED chip would contradict itself.
+    expect(
+      playlistTally({ item_count: 12, ready_item_count: 0, failed_item_count: 12 }),
+    ).toEqual({ total: 12, ready: 0, failed: 12, state: "partial" });
+  });
+
+  it("stays pending when the backend does not report a tally", () => {
+    expect(
+      playlistTally({ item_count: 5, ready_item_count: 0, failed_item_count: 0 }),
+    ).toEqual({ total: 5, ready: 0, failed: 0, state: "pending" });
+  });
+});
+
+describe("isRetryableJob", () => {
+  it("allows the jobs the API lets the user retry", () => {
+    expect(isRetryableJob({ status: "failed" })).toBe(true);
+    expect(isRetryableJob({ status: "cancelled" })).toBe(true);
+  });
+
+  it("refuses a job that is not finished, or that succeeded", () => {
+    expect(isRetryableJob({ status: "ready" })).toBe(false);
+    expect(isRetryableJob({ status: "downloading" })).toBe(false);
   });
 });

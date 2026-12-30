@@ -169,6 +169,10 @@ export const ca = {
   "dashboard.downloadStarted": "Descàrrega iniciada",
   "dashboard.downloadFailed": "No s’ha pogut iniciar la descàrrega",
   "dashboard.cancelFailed": "No s’ha pogut cancel·lar la descàrrega",
+  "dashboard.retryStarted": "Descàrrega reintentada",
+  "dashboard.retryFailed": "No s’ha pogut reintentar la descàrrega",
+  "dashboard.deleted": "Descàrrega eliminada",
+  "dashboard.deleteFailed": "No s’ha pogut eliminar la descàrrega",
   "dashboard.emptyTitle": "Encara no hi ha res per previsualitzar",
   "dashboard.emptyBody":
     "Enganxa una URL de vídeo o de llista de reproducció a dalt per revisar-ne els detalls abans de descarregar.",
@@ -177,7 +181,7 @@ export const ca = {
     "Enganxa un enllaç de qualsevol d’aquestes plataformes, o de qualsevol altre lloc compatible amb yt-dlp, per començar.",
   "dashboard.activeDownloads": "Descàrregues actives",
   "dashboard.noActive": "No hi ha cap descàrrega activa.",
-  "dashboard.failedDownloads": "Descàrregues fallides",
+  "dashboard.failedDownloads": "Descàrregues fallides o cancel·lades",
   "dashboard.recentlyFinished": "Acabades fa poc",
 
   // ── offline.* — connection banner and queued-edit sync ────────────────────
@@ -274,6 +278,20 @@ export const ca = {
   "job.songProgressAria": "Progrés de la cançó {index}",
   "job.etaRemaining": "{eta} restants",
   "job.failed": "No s’ha pogut preparar el fitxer.",
+  "job.cancelledHint": "Descàrrega cancel·lada. La pots tornar a provar o eliminar.",
+  "job.retryAria": "Torna-ho a provar: {title}",
+  "job.retrying": "S’està reintentant…",
+  "job.deleteAria": "Elimina: {title}",
+  "job.deleting": "S’està eliminant…",
+  "job.playlistTally": "{ready}/{total}",
+  "job.playlistTallyAria": "{ready} de {total} elements llestos",
+  "job.openPlaylist": "Obre la llista de reproducció",
+  "job.showItems": "Mostra els elements",
+  "job.hideItems": "Amaga els elements",
+  "job.itemsLoading": "S’estan carregant els elements…",
+  "job.itemsFailed": "No s’han pogut carregar els elements de la llista.",
+  "job.itemsEmpty": "Aquesta llista no té elements.",
+  "job.retryItemAria": "Torna-ho a provar: {title}",
 
   // ── progress.* — progress indicators ──────────────────────────────────────
   "progress.label": "Progrés",

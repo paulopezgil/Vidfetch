@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useReducer, useState } from "react";
 import type { FormatName, InfoResult, OperationType } from "../types";
-import type { MediaInfo } from "../types/v2";
+import type { DownloadJob, MediaInfo, PlaylistItemV2 } from "../types/v2";
 import { getInfo } from "../lib/api";
 import {
   dashboardReducer,
@@ -15,7 +15,8 @@ import Spinner from "../components/Spinner";
 import TransferPanel from "../components/TransferPanel";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
-import { downloadListSections } from "../lib/jobs";
+import { downloadListSections, isRetryableJob } from "../lib/jobs";
+import { formatFromSelector } from "../lib/formats";
 import { useI18n } from "../i18n";
 
 /** Adapt the v2 `MediaInfo` payload to the shape `InfoPreview` renders. */
@@ -51,7 +52,8 @@ function newIdempotencyKey(): string {
 export default function Dashboard() {
   const toast = useToast();
   const { t } = useI18n();
-  const { activeJobs, finishedJobs, createJob, cancelJob } = useDownloads();
+  const { activeJobs, finishedJobs, createJob, cancelJob, retryJob, deleteJob } =
+    useDownloads();
   // The URL field and the preview are one piece of state: a started download
   // clears both, which is what returns the page to "paste a URL".
   const [{ url, submittedUrl, info, infoError }, dispatch] = useReducer(
@@ -64,7 +66,7 @@ export default function Dashboard() {
   // The two finished sections. Per-song child jobs are left out: the playlist
   // row already carries their state and progress, so a failed playlist must not
   // also read as its 40 failed songs.
-  const { failed: failedJobs, recent: recentFinished } = useMemo(
+  const { unsuccessful: failedJobs, recent: recentFinished } = useMemo(
     () => downloadListSections(finishedJobs),
     [finishedJobs],
   );
@@ -138,6 +140,71 @@ export default function Dashboard() {
     [cancelJob, toast, t],
   );
 
+  const handleRetry = useCallback(
+    async (jobId: string) => {
+      try {
+        await retryJob(jobId);
+        toast(t("dashboard.retryStarted"), "info");
+      } catch (e) {
+        toast(
+          e instanceof Error ? e.message : t("dashboard.retryFailed"),
+          "error",
+        );
+      }
+    },
+    [retryJob, toast, t],
+  );
+
+  const handleDelete = useCallback(
+    async (jobId: string) => {
+      try {
+        await deleteJob(jobId);
+        toast(t("dashboard.deleted"), "info");
+      } catch (e) {
+        toast(
+          e instanceof Error ? e.message : t("dashboard.deleteFailed"),
+          "error",
+        );
+      }
+    },
+    [deleteJob, toast, t],
+  );
+
+  // A failed song of a finished playlist is retried as its own single-video
+  // job, in the playlist's format: that is how the playlist page retries one
+  // item, and the media cache deduplicates it either way.
+  const handleRetryItem = useCallback(
+    async (job: DownloadJob, item: PlaylistItemV2) => {
+      if (!item.source_url) return;
+      try {
+        await createJob({
+          url: item.source_url,
+          kind: "video",
+          format: formatFromSelector(job.format_selector),
+        });
+        toast(t("dashboard.downloadStarted"), "info");
+      } catch (e) {
+        toast(
+          e instanceof Error ? e.message : t("dashboard.downloadFailed"),
+          "error",
+        );
+      }
+    },
+    [createJob, toast, t],
+  );
+
+  /** One card with the actions its state allows. */
+  const renderJob = (job: DownloadJob) => (
+    <JobCard
+      key={job.id}
+      job={job}
+      onCancel={handleCancel}
+      onRetry={isRetryableJob(job) ? handleRetry : undefined}
+      onDelete={isRetryableJob(job) ? handleDelete : undefined}
+      onRetryItem={(item) => handleRetryItem(job, item)}
+    />
+  );
+
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <UrlInput
@@ -184,9 +251,7 @@ export default function Dashboard() {
         </h2>
         {activeJobs.length > 0 ? (
           <div className="space-y-3">
-            {activeJobs.map((job) => (
-              <JobCard key={job.id} job={job} onCancel={handleCancel} />
-            ))}
+            {activeJobs.map(renderJob)}
           </div>
         ) : (
           <p className="text-body-medium text-on-surface-variant">
@@ -201,9 +266,7 @@ export default function Dashboard() {
             {t("dashboard.failedDownloads")}
           </h2>
           <div className="space-y-3">
-            {failedJobs.map((job) => (
-              <JobCard key={job.id} job={job} />
-            ))}
+            {failedJobs.map(renderJob)}
           </div>
         </section>
       ) : null}
@@ -214,9 +277,7 @@ export default function Dashboard() {
             {t("dashboard.recentlyFinished")}
           </h2>
           <div className="space-y-3">
-            {recentFinished.map((job) => (
-              <JobCard key={job.id} job={job} />
-            ))}
+            {recentFinished.map(renderJob)}
           </div>
         </section>
       ) : null}

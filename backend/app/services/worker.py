@@ -44,6 +44,12 @@ PLAYLIST_ITEM_MAX_ATTEMPTS = 5
 PLAYLIST_ITEM_RETRY_BACKOFF = 0.2
 PLAYLIST_ITEM_MAX_BACKOFF = 1.0
 
+# A single (non-playlist) job gets this many automatic re-queues on a transient
+# failure. The retry re-queues the row instead of downloading in place, so the
+# Downloads tab keeps showing the job as in-flight and the user only ever sees a
+# failure once the attempts are spent.
+JOB_AUTO_RETRIES = 1
+
 
 def _text(value: Any) -> str:
     """Return ``value`` as a trimmed, whitespace-collapsed string."""
@@ -210,6 +216,7 @@ class Worker:
         wait_timeout: int | None = None,
         item_attempts: int = PLAYLIST_ITEM_MAX_ATTEMPTS,
         item_retry_backoff: float = PLAYLIST_ITEM_RETRY_BACKOFF,
+        job_auto_retries: int = JOB_AUTO_RETRIES,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -232,6 +239,7 @@ class Worker:
         )
         self.item_attempts = max(1, int(item_attempts))
         self.item_retry_backoff = max(0.0, float(item_retry_backoff))
+        self.job_auto_retries = max(0, int(job_auto_retries))
 
         self._loop_task: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -393,12 +401,14 @@ class Worker:
             await self.jobs.mark_cancelled(self.db, key)
             return
         except self.ytdlp.DownloadError as exc:
-            await self.jobs.mark_failed(self.db, key, exc.message)
+            await self._fail_job(
+                job, exc.message, retryable=ytdlp_service.is_transient_error(exc.message)
+            )
             return
         except Exception:  # noqa: BLE001 - unexpected extraction failure
             logger.exception("Metadata extraction failed for job %s", key)
-            await self.jobs.mark_failed(
-                self.db, key, "Could not retrieve information for this URL."
+            await self._fail_job(
+                job, "Could not retrieve information for this URL."
             )
             return
 
@@ -407,8 +417,10 @@ class Worker:
             return
 
         if info.get("type") != "video":
-            await self.jobs.mark_failed(
-                self.db, key, "Only single-video downloads are supported yet."
+            await self._fail_job(
+                job,
+                "Only single-video downloads are supported yet.",
+                retryable=False,
             )
             return
 
@@ -419,8 +431,10 @@ class Worker:
         except ValueError:
             canonical = ""
         if not canonical:
-            await self.jobs.mark_failed(
-                self.db, key, "Could not determine a stable identity for this video."
+            await self._fail_job(
+                job,
+                "Could not determine a stable identity for this video.",
+                retryable=False,
             )
             return
 
@@ -470,8 +484,8 @@ class Worker:
             )
         except Exception:  # noqa: BLE001 - DB failure must fail the job cleanly
             logger.exception("Asset claim failed for job %s", key)
-            await self.jobs.mark_failed(
-                self.db, key, "The media cache is temporarily unavailable."
+            await self._fail_job(
+                job, "The media cache is temporarily unavailable."
             )
             return
 
@@ -482,12 +496,47 @@ class Worker:
             return
 
         if claim.wait:
-            await self._wait_for_asset(key, claim.asset.get("id"), event)
+            await self._wait_for_asset(job, claim.asset.get("id"), event)
             return
 
         await self._download_claimed(
             job, claim.asset, info, canonical, event
         )
+
+    async def _fail_job(
+        self,
+        job: dict[str, Any],
+        message: str,
+        *,
+        retryable: bool = True,
+    ) -> None:
+        """Fail one job, after one automatic retry of a transient error.
+
+        The retry re-queues the same row, so a network blip never reaches the
+        user as a failed download they have to clean up. A permanent failure
+        (wrong kind of URL, no stable identity) is reported immediately, and a
+        job that already used its attempts is terminal.
+        """
+        key = str(job.get("id"))
+        if job.get("cancel_requested"):
+            # The user cancelled while this attempt was running: that wins.
+            await self.jobs.mark_cancelled(self.db, key)
+            return
+        used = int(job.get("attempts") or 0)
+        if retryable and used < self.job_auto_retries:
+            try:
+                requeued = await self.jobs.requeue_job(self.db, key)
+            except Exception:  # noqa: BLE001 - fall through to a clean failure
+                logger.exception("Failed to re-queue job %s", key)
+            else:
+                if requeued is not None:
+                    logger.info(
+                        "Re-queued job %s after a transient failure (attempt %s)",
+                        key,
+                        used + 1,
+                    )
+                    return
+        await self.jobs.mark_failed(self.db, key, message)
 
     # -- playlist flow ------------------------------------------------------
 
@@ -1376,11 +1425,12 @@ class Worker:
     # -- waiting on another download ---------------------------------------
 
     async def _wait_for_asset(
-        self, job_id: str, asset_id: Any, cancel: threading.Event
+        self, job: dict[str, Any], asset_id: Any, cancel: threading.Event
     ) -> None:
+        job_id = str(job.get("id"))
         if asset_id is None:
-            await self.jobs.mark_failed(
-                self.db, job_id, "The media cache is temporarily unavailable."
+            await self._fail_job(
+                job, "The media cache is temporarily unavailable."
             )
             return
         await self.jobs.update_job(self.db, job_id, status="processing")
@@ -1390,7 +1440,7 @@ class Worker:
         elif state == "cancelled":
             await self.jobs.mark_cancelled(self.db, job_id)
         else:
-            await self.jobs.mark_failed(self.db, job_id, message)
+            await self._fail_job(job, message)
 
     async def _await_asset(
         self, asset_id: Any, cancel: threading.Event
@@ -1546,7 +1596,7 @@ class Worker:
                 asset_ready,
                 "Download cancelled.",
                 cancelled=True,
-                fail_job=playlist is None,
+                job=job if playlist is None else None,
             )
             return _DownloadOutcome(error=message, cancelled=True)
         except self.ytdlp.DownloadError as exc:
@@ -1555,7 +1605,8 @@ class Worker:
                 asset_id,
                 asset_ready,
                 exc.message,
-                fail_job=playlist is None,
+                job=job if playlist is None else None,
+                retryable=ytdlp_service.is_transient_error(exc.message),
             )
             return _DownloadOutcome(error=message)
         except (OSError, StorageError) as exc:
@@ -1566,7 +1617,8 @@ class Worker:
                 asset_ready,
                 "The downloaded file could not be stored. Check server storage "
                 "and try again.",
-                fail_job=playlist is None,
+                job=job if playlist is None else None,
+                retryable=False,
             )
             return _DownloadOutcome(error=message)
         except Exception:  # noqa: BLE001 - unexpected failure
@@ -1576,7 +1628,7 @@ class Worker:
                 asset_id,
                 asset_ready,
                 "The download failed unexpectedly. Try again.",
-                fail_job=playlist is None,
+                job=job if playlist is None else None,
             )
             return _DownloadOutcome(error=message)
         finally:
@@ -1592,19 +1644,25 @@ class Worker:
         message: str,
         *,
         cancelled: bool = False,
-        fail_job: bool = True,
+        job: dict[str, Any] | None = None,
+        retryable: bool = True,
     ) -> str:
+        """Fail the claimed asset, and the job when ``job`` is given.
+
+        ``job`` is None for a playlist item, whose run reports its own per-item
+        failures and must never fail the playlist job that owns it.
+        """
         safe = self.ytdlp.redact_sensitive(message)[:500]
         if not asset_ready:
             try:
                 await self.assets.mark_failed(self.db, asset_id, safe)
             except Exception:  # noqa: BLE001
                 logger.exception("Failed to mark asset %s failed", asset_id)
-        if fail_job:
+        if job is not None:
             if cancelled:
                 await self.jobs.mark_cancelled(self.db, job_id)
             else:
-                await self.jobs.mark_failed(self.db, job_id, safe)
+                await self._fail_job(job, safe, retryable=retryable)
         return safe
 
     async def _fetch_thumbnail(

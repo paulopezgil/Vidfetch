@@ -70,6 +70,10 @@ export interface DownloadJob {
   item_count: number;
   current_item_title: string;
   current_item_progress: number;
+  /** Ready items of a `playlist` job; 0 for every other job kind. */
+  ready_item_count: number;
+  /** Items a `playlist` job left failed; 0 for every other job kind. */
+  failed_item_count: number;
   created_at: string;
   updated_at: string;
   started_at: string | null;
