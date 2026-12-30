@@ -1,11 +1,19 @@
-import { useCallback, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import type { FormatName, InfoResult, OperationType } from "../types";
-import type { DownloadJob, MediaInfo, PlaylistItemV2 } from "../types/v2";
+import type {
+  DownloadJob,
+  MediaInfo,
+  PlaylistItemV2,
+  SearchResult,
+} from "../types/v2";
 import { getInfo } from "../lib/api";
 import {
   dashboardReducer,
   initialDashboardState,
 } from "../lib/dashboardState";
+import { isHttpUrl } from "../lib/search";
+import { useYouTubeSearch } from "../lib/useYouTubeSearch";
 import UrlInput from "../components/UrlInput";
 import InfoPreview from "../components/InfoPreview";
 import PlatformBadges from "../components/PlatformBadges";
@@ -13,6 +21,8 @@ import JobCard from "../components/JobCard";
 import EmptyState from "../components/EmptyState";
 import Spinner from "../components/Spinner";
 import TransferPanel from "../components/TransferPanel";
+import SearchResults from "../components/SearchResults";
+import YouTubePreviewDialog from "../components/YouTubePreviewDialog";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
 import { downloadListSections, isRetryableJob } from "../lib/jobs";
@@ -54,14 +64,55 @@ export default function Dashboard() {
   const { t } = useI18n();
   const { activeJobs, finishedJobs, createJob, cancelJob, retryJob, deleteJob } =
     useDownloads();
+  const [searchParams, setSearchParams] = useSearchParams();
   // The URL field and the preview are one piece of state: a started download
   // clears both, which is what returns the page to "paste a URL".
+  // A shared search link (`/?q=…`) restores the query into the field, and the
+  // search hook picks it up from there.
   const [{ url, submittedUrl, info, infoError }, dispatch] = useReducer(
     dashboardReducer,
     initialDashboardState,
+    (initial) => ({ ...initial, url: searchParams.get("q") ?? "" }),
   );
   const [infoLoading, setInfoLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [preview, setPreview] = useState<SearchResult | null>(null);
+  // The last query that produced results, so a link preview can offer a way
+  // back to them (the search itself is served from the server cache).
+  const lastQueryRef = useRef("");
+  // The ?q= value we last wrote ourselves, so the sync effect below can tell
+  // our own writes apart from browser back/forward navigation.
+  const lastParamsQueryRef = useRef(searchParams.get("q") ?? "");
+
+  const {
+    state: searchState,
+    retry: retrySearch,
+    submit: submitSearch,
+  } = useYouTubeSearch(url, {
+    onQueryChange: (query) => {
+      if (query) lastQueryRef.current = query;
+      lastParamsQueryRef.current = query;
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          if (query) next.set("q", query);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      );
+    },
+  });
+  const searchActive = searchState.status !== "idle";
+
+  // Browser back/forward to a different ?q= restores that query into the
+  // field; our own writes are already reflected and are skipped.
+  useEffect(() => {
+    const query = searchParams.get("q") ?? "";
+    if (query === lastParamsQueryRef.current) return;
+    lastParamsQueryRef.current = query;
+    dispatch({ type: "typing", url: query });
+  }, [searchParams]);
 
   // The two finished sections. Per-song child jobs are left out: the playlist
   // row already carries their state and progress, so a failed playlist must not
@@ -205,26 +256,65 @@ export default function Dashboard() {
     />
   );
 
+  /** Open a search result in the normal info-and-download flow. */
+  const handleOpenResult = useCallback(
+    (result: SearchResult) => {
+      // Defense in depth: only ever fetch an http(s) URL.
+      if (isHttpUrl(result.webpage_url)) void handleFetch(result.webpage_url);
+    },
+    [handleFetch],
+  );
+
+  /** Return from a link preview to the search results that led there. */
+  const handleBackToResults = useCallback(() => {
+    if (lastQueryRef.current) {
+      dispatch({ type: "typing", url: lastQueryRef.current });
+    }
+  }, []);
+
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <UrlInput
         value={url}
         onChange={(next) => dispatch({ type: "typing", url: next })}
         onFetch={handleFetch}
+        onSearch={submitSearch}
+        // Only the link flow disables the button: during a search's quiet
+        // retries the skeletons are the loading indicator, and the field must
+        // stay usable for the whole retry window.
         loading={infoLoading}
-        error={infoError}
+        error={searchActive ? null : infoError}
       />
 
       {infoLoading ? (
         <div className="flex items-center justify-center gap-3 py-10 text-body-medium text-on-surface-variant">
           <Spinner /> {t("dashboard.fetching")}
         </div>
-      ) : info ? (
-        <InfoPreview
-          info={info}
-          submitting={submitting}
-          onDownload={handleDownload}
+      ) : searchActive ? (
+        <SearchResults
+          state={searchState}
+          jobs={activeJobs}
+          onOpen={handleOpenResult}
+          onPreview={setPreview}
+          onRetry={retrySearch}
         />
+      ) : info ? (
+        <>
+          <InfoPreview
+            info={info}
+            submitting={submitting}
+            onDownload={handleDownload}
+          />
+          {lastQueryRef.current ? (
+            <button
+              type="button"
+              onClick={handleBackToResults}
+              className="rounded-full border border-outline px-4 py-2 text-label-large text-on-surface-variant hover:bg-on-surface/8 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {t("search.backToResults")}
+            </button>
+          ) : null}
+        </>
       ) : !infoError ? (
         <EmptyState
           icon="link"
@@ -235,15 +325,20 @@ export default function Dashboard() {
 
       <TransferPanel />
 
-      <section aria-labelledby="platforms-heading" className="space-y-2">
-        <h2 id="platforms-heading" className="text-title-medium text-on-surface">
-          {t("dashboard.platforms")}
-        </h2>
-        <PlatformBadges />
-        <p className="text-body-small text-on-surface-variant">
-          {t("dashboard.platformsHelp")}
-        </p>
-      </section>
+      {!searchActive ? (
+        <section aria-labelledby="platforms-heading" className="space-y-2">
+          <h2
+            id="platforms-heading"
+            className="text-title-medium text-on-surface"
+          >
+            {t("dashboard.platforms")}
+          </h2>
+          <PlatformBadges />
+          <p className="text-body-small text-on-surface-variant">
+            {t("dashboard.platformsHelp")}
+          </p>
+        </section>
+      ) : null}
 
       <section className="space-y-3">
         <h2 className="text-title-medium text-on-surface">
@@ -281,6 +376,11 @@ export default function Dashboard() {
           </div>
         </section>
       ) : null}
+
+      <YouTubePreviewDialog
+        result={preview}
+        onClose={() => setPreview(null)}
+      />
     </div>
   );
 }

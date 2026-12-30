@@ -291,15 +291,30 @@ export const eu = {
   "progress.inProgress": "Abian",
 
   // ── search.* ──────────────────────────────────────────────────────────────
-  "search.submit": "Bidali",
+  "search.submit": "Bilatu",
+  "search.fieldLabel": "Bilatu bideo bat edo itsatsi esteka bat",
+  "search.openLink": "Ireki esteka",
+  "search.resultCount": "{count} emaitza",
+  "search.resultCountOne": "Emaitza 1",
+  "search.empty": "Ez dago emaitzarik «{query}» -(r)entzat",
+  "search.emptyHint": "Itsatsi esteka ezagutzen baduzu.",
+  "search.gaveUp":
+    "Ezin izan dira YouTube-ko abestiak lortu. Saiatu berriro geroago edo itsatsi esteka.",
+  "search.backToResults": "Itzuli emaitzetara",
+  "search.previewNote":
+    "YouTube-ren erreproduzitzailearen aurrebista. Pantaila blokeatzean edo aplikazioa ixten denean gelditzen da.",
+  "search.previewBlocked": "Bideo honek ez du aurrebistarik onartzen.",
+  "search.openOnYouTube": "Ireki YouTuben",
+  "search.previewAria": "{title} aurrebista erreproduzitu",
+  "search.alreadyDownloading": "Deskargatzen",
+  "search.untitled": "Izenbururik gabe",
+  "search.loading": "Bilatzen…",
+  "search.retry": "Saiatu berriro",
+  "search.tooShort": "Idatzi gutxienez 2 karaktere bilatzeko.",
 
   // ── url.* ─────────────────────────────────────────────────────────────────
   "url.required":
     "Sartu bideo edo erreprodukzio-zerrenda baten URLa.",
-  "url.invalid": "Sartu baliozko http(s) URLa.",
-  "url.label": "Bideo edo erreprodukzio-zerrendaren URLa",
-  "url.placeholder": "Itsatsi bideo edo erreprodukzio-zerrenda baten URLa",
-  "url.submit": "Lortu informazioa",
 
   // ── transfers.* ───────────────────────────────────────────────────────────
   "transfers.queued": "Zain",

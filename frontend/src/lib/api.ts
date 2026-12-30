@@ -25,6 +25,7 @@ import type {
   UserPlaylistList,
   UserPlaylistShare,
   UserPlaylistShareList,
+  SearchResultList,
 } from "../types/v2";
 import { clearToken, getToken, notifyUnauthorized } from "./session";
 import { translate } from "../i18n";
@@ -701,6 +702,16 @@ export async function deleteDownload(jobId: string): Promise<void> {
   await apiFetch<void>(`/downloads/${encodeURIComponent(jobId)}`, {
     method: "DELETE",
   });
+}
+
+/** `GET /api/search` — YouTube search through the server (yt-dlp). */
+export async function searchVideos(
+  q: string,
+  limit?: number,
+): Promise<SearchResultList> {
+  const query = new URLSearchParams({ q });
+  if (limit !== undefined) query.set("limit", String(limit));
+  return apiFetch<SearchResultList>(`/search?${query.toString()}`);
 }
 
 export interface TrackQuery {
