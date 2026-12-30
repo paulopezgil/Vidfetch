@@ -308,8 +308,26 @@ export const ca = {
   "progress.label": "Progrés",
   "progress.inProgress": "En curs",
 
-  // ── search.* — search bar defaults ────────────────────────────────────────
-  "search.submit": "Envia",
+  // ── search.* — search bar defaults and YouTube search (#54) ───────────────
+  "search.submit": "Cerca",
+  "search.fieldLabel": "Cerca un vídeo o enganxa un enllaç",
+  "search.openLink": "Obre l'enllaç",
+  "search.resultCount": "{count} resultats",
+  "search.resultCountOne": "1 resultat",
+  "search.empty": "Cap resultat per a «{query}»",
+  "search.emptyHint": "Enganxa'n l'enllaç si el coneixes.",
+  "search.gaveUp":
+    "No s'han pogut obtenir cançons de YouTube. Torna-ho a provar d'aquí a una estona o enganxa l'enllaç.",
+  "search.backToResults": "Torna als resultats",
+  "search.previewNote":
+    "Vista prèvia del reproductor de YouTube. S'atura quan bloqueges la pantalla o tanques l'app.",
+  "search.previewBlocked": "Aquest vídeo no permet la vista prèvia.",
+  "search.openOnYouTube": "Obre a YouTube",
+  "search.previewAria": "Reprodueix una vista prèvia de {title}",
+  "search.alreadyDownloading": "S'està baixant",
+  "search.untitled": "Sense títol",
+  "search.loading": "S'està cercant…",
+  "search.retry": "Torna-ho a provar",
 
   // ── url.* — URL input copy ────────────────────────────────────────────────
   "url.required": "Introdueix una URL de vídeo o de llista de reproducció.",

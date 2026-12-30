@@ -10,6 +10,7 @@ function render(value: string): string {
       value={value}
       onChange={() => {}}
       onFetch={() => {}}
+      onSearch={() => {}}
       loading={false}
       error={null}
     />,

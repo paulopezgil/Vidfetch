@@ -290,7 +290,25 @@ export const ar = {
   "progress.inProgress": "قيد التنفيذ",
 
   // ── search.* ──────────────────────────────────────────────────────────────
-  "search.submit": "إرسال",
+  "search.submit": "بحث",
+  "search.fieldLabel": "ابحث عن فيديو أو الصق رابطًا",
+  "search.openLink": "فتح الرابط",
+  "search.resultCount": "{count} نتيجة",
+  "search.resultCountOne": "نتيجة واحدة",
+  "search.empty": "لا نتائج لـ «{query}»",
+  "search.emptyHint": "الصق الرابط إن كنت تعرفه.",
+  "search.gaveUp":
+    "تعذّر جلب الأغاني من YouTube. أعد المحاولة بعد قليل أو الصق الرابط.",
+  "search.backToResults": "العودة إلى النتائج",
+  "search.previewNote":
+    "معاينة في مشغّل YouTube. تتوقف عند قفل الشاشة أو إغلاق التطبيق.",
+  "search.previewBlocked": "هذا الفيديو لا يسمح بالمعاينة.",
+  "search.openOnYouTube": "فتح في YouTube",
+  "search.previewAria": "تشغيل معاينة {title}",
+  "search.alreadyDownloading": "جارٍ التنزيل",
+  "search.untitled": "بدون عنوان",
+  "search.loading": "جارٍ البحث…",
+  "search.retry": "أعد المحاولة",
 
   // ── url.* ─────────────────────────────────────────────────────────────────
   "url.required": "أدخل رابط فيديو أو قائمة تشغيل.",

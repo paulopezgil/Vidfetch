@@ -88,6 +88,22 @@ export interface DownloadJobList {
   offset: number;
 }
 
+/** One YouTube search result, as returned by `GET /api/search`. */
+export interface SearchResult {
+  video_id: string;
+  canonical_id: string;
+  title: string;
+  channel: string | null;
+  duration_seconds: number | null;
+  thumbnail_url: string | null;
+  webpage_url: string;
+}
+
+export interface SearchResultList {
+  query: string;
+  items: SearchResult[];
+}
+
 export type DownloadFormat =
   | "min"
   | "normal"
