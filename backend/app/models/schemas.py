@@ -213,6 +213,29 @@ class DownloadJobOut(_ORMModel):
     completed_at: datetime | None = None
 
 
+class SearchResultOut(_ORMModel):
+    """One YouTube search result (#46).
+
+    Flat search entries can lack a field; every field but ``video_id`` is
+    optional so the frontend degrades per field instead of failing the search.
+    """
+
+    video_id: str
+    canonical_id: str = ""
+    title: str = ""
+    channel: str = ""
+    duration_seconds: int | None = None
+    thumbnail_url: str | None = None
+    webpage_url: str = ""
+
+
+class SearchResultListOut(_ORMModel):
+    """The answer to ``GET /api/search``."""
+
+    query: str = ""
+    items: list[SearchResultOut] = Field(default_factory=list)
+
+
 class DownloadJobList(_ORMModel):
     """One page of the caller's download jobs."""
 

@@ -30,6 +30,12 @@ DEFAULT_MAX_ASSET_BYTES = 5 * 1024 * 1024 * 1024
 DEFAULT_MIN_FREE_DISK_MB = 500
 DEFAULT_JOB_LEASE_SECONDS = 300
 DEFAULT_ALLOW_PRIVATE_URLS = False
+DEFAULT_SEARCH_RESULT_LIMIT = 10
+DEFAULT_SEARCH_CACHE_TTL_SECONDS = 60
+# Search providers. ``none`` turns the feature off so a deployment can behave
+# exactly like a build without it; ``ytdlp`` searches through yt-dlp. The
+# official Data API is a follow-up provider, not implemented in this build.
+SEARCH_PROVIDERS = frozenset({"none", "ytdlp"})
 
 _TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_STRINGS = frozenset({"0", "false", "no", "off"})
@@ -79,6 +85,17 @@ def validate_schema_name(value: str) -> str:
             "DB_SCHEMA may not use a reserved or system schema name."
         )
     return candidate
+
+
+def _env_search_provider(env: Mapping[str, str]) -> str:
+    """Read ``YOUTUBE_SEARCH_PROVIDER``, failing closed on unknown values."""
+    raw = (env.get("YOUTUBE_SEARCH_PROVIDER") or "ytdlp").strip().lower()
+    if raw not in SEARCH_PROVIDERS:
+        allowed = ", ".join(sorted(SEARCH_PROVIDERS))
+        raise ConfigError(
+            f"YOUTUBE_SEARCH_PROVIDER must be one of: {allowed} (got {raw!r})."
+        )
+    return raw
 
 
 def _env_int(
@@ -179,6 +196,11 @@ class Settings:
     # false so yt-dlp can never be pointed at loopback or private networks.
     allow_private_urls: bool = DEFAULT_ALLOW_PRIVATE_URLS
 
+    # YouTube search (#46). ``none`` disables the endpoint entirely.
+    youtube_search_provider: str = "ytdlp"
+    search_result_limit: int = DEFAULT_SEARCH_RESULT_LIMIT
+    search_cache_ttl_seconds: int = DEFAULT_SEARCH_CACHE_TTL_SECONDS
+
     # Explicit browser origins allowed to call the JSON API with credentials.
     # Local development uses the Vite dev server (http://localhost:5173);
     # production uses the deployed Vercel origin (for example
@@ -275,6 +297,19 @@ class Settings:
             ),
             allow_private_urls=_env_bool(
                 env, "ALLOW_PRIVATE_URLS", DEFAULT_ALLOW_PRIVATE_URLS
+            ),
+            youtube_search_provider=_env_search_provider(env),
+            search_result_limit=_env_int(
+                env,
+                "SEARCH_RESULT_LIMIT",
+                DEFAULT_SEARCH_RESULT_LIMIT,
+                minimum=1,
+            ),
+            search_cache_ttl_seconds=_env_int(
+                env,
+                "SEARCH_CACHE_TTL_SECONDS",
+                DEFAULT_SEARCH_CACHE_TTL_SECONDS,
+                minimum=0,
             ),
             cors_origins=cors_origins,
             environment=env.get("ENVIRONMENT", "development").strip()

@@ -18,6 +18,7 @@ Security notes:
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 import re
 import shutil
@@ -35,6 +36,8 @@ from ..core.urls import UrlValidationError, validate_http_url
 
 MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024
 THUMBNAIL_TIMEOUT_SECONDS = 15
+logger = logging.getLogger("vidfetch.ytdlp")
+
 _BROWSER_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -464,6 +467,91 @@ def _is_playlist(info: dict[str, Any]) -> bool:
     if info.get("_type") == "playlist":
         return True
     return info.get("entries") is not None and info.get("playlist_count") is not None
+
+
+SEARCH_QUERY_MAX_CHARS = 200
+SEARCH_LIMIT_MAX = 25
+
+
+def search_videos(
+    query: str, settings: Settings, *, limit: int = 10
+) -> list[dict[str, Any]]:
+    """Search YouTube and return normalised result dicts.
+
+    The target is built here as ``ytsearch{limit}:{query}``, so the query is
+    never treated as a URL: no user-supplied host can be reached and the SSRF
+    validator does not apply. Only the YouTube search extractor can answer.
+
+    Each result carries ``video_id``, ``canonical_id``, ``title``, ``channel``,
+    ``duration_seconds``, ``thumbnail_url`` and ``webpage_url``. Flat search
+    entries sometimes lack a field; the caller degrades per field rather than
+    failing the whole search.
+    """
+    cleaned = _clean_text(query)
+    if not cleaned:
+        raise DownloadError("Enter something to search for.", code="invalid_query")
+    if len(cleaned) > SEARCH_QUERY_MAX_CHARS:
+        raise DownloadError("The search query is too long.", code="invalid_query")
+    try:
+        count = int(limit)
+    except (TypeError, ValueError):
+        count = 10
+    count = max(1, min(SEARCH_LIMIT_MAX, count))
+
+    opts = _base_opts(settings)
+    opts.update(
+        {
+            "skip_download": True,
+            "extract_flat": "in_playlist",
+            "noplaylist": False,
+            "playlistend": count,
+        }
+    )
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{count}:{cleaned}", download=False)
+    except DownloadError:
+        raise
+    except yt_dlp.utils.DownloadError as exc:
+        raise DownloadError(friendly_error(exc), code="search_failed") from exc
+    except Exception as exc:  # noqa: BLE001 - never leak raw extractor output
+        logger.warning("Search failed: %s", type(exc).__name__)
+        raise DownloadError(
+            "Could not search right now.", code="search_failed"
+        ) from exc
+
+    entries = (info or {}).get("entries") or []
+    results: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        video_id = _clean_text(entry.get("id"))
+        if not video_id:
+            continue
+        extractor = _extractor_key(entry, "youtube")
+        duration = entry.get("duration")
+        results.append(
+            {
+                "video_id": video_id,
+                "canonical_id": _canonical(extractor, video_id),
+                "title": _clean_text(entry.get("title")),
+                "channel": _clean_text(
+                    entry.get("uploader") or entry.get("channel")
+                ),
+                "duration_seconds": (
+                    int(duration)
+                    if isinstance(duration, (int, float)) and duration >= 0
+                    else None
+                ),
+                "thumbnail_url": _pick_thumbnail(entry),
+                "webpage_url": _clean_text(
+                    entry.get("webpage_url") or entry.get("url")
+                ),
+            }
+        )
+        if len(results) >= count:
+            break
+    return results
 
 
 def _normalise_info(info: dict[str, Any], settings: Settings) -> dict[str, Any]:
