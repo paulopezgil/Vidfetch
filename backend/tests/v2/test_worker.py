@@ -466,6 +466,56 @@ def test_permanent_failure_is_not_retried(tmp_path):
     assert jobs.rows[str(job["id"])]["status"] == "failed"
 
 
+def test_permanent_extraction_error_is_not_requeued(tmp_path):
+    """A removed or unsupported video will fail the same way: no retry."""
+    job = job_row()
+    jobs = RecordingJobs([job])
+    assets = RecordingAssets(assets_service.AssetClaim(asset=asset_row()))
+
+    def failing_info(url, settings):
+        raise ytdlp_service.DownloadError(
+            "The video is unavailable (private, region-locked, or removed)."
+        )
+
+    worker = _worker(tmp_path, jobs, assets, _fake_ytdlp(info=failing_info))
+
+    run(worker.process_job(job))
+
+    assert jobs.requeues == []
+    assert jobs.rows[str(job["id"])]["status"] == "failed"
+
+
+def test_cancel_that_arrives_during_the_failed_attempt_wins_over_the_retry(
+    tmp_path,
+):
+    """#49: the automatic retry must not resurrect a cancelled download."""
+    job = job_row()
+    jobs = RecordingJobs([job])
+    asset = asset_row(status="processing")
+    assets = RecordingAssets(
+        assets_service.AssetClaim(asset=asset, claimed=True)
+    )
+
+    def failing_download(
+        url, fmt, embed_subs, workdir, progress_cb, cancel, settings, album="", cover=None
+    ):
+        # The user cancels while this attempt is running, then it fails.
+        jobs.rows[str(job["id"])]["cancel_requested"] = True
+        raise ytdlp_service.DownloadError("Network error while contacting the site.")
+
+    worker = _worker(tmp_path, jobs, assets, _fake_ytdlp(download=failing_download))
+
+    run(worker.process_job(job))
+    requeued = dict(jobs.rows[str(job["id"])])
+    assert requeued["status"] == "queued"
+    assert requeued["cancel_requested"] is True
+
+    # The dispatcher claims the re-queued row: the cancellation is honoured.
+    run(worker.process_job(requeued))
+
+    assert jobs.rows[str(job["id"])]["status"] == "cancelled"
+
+
 def test_download_failure_marks_asset_and_job_failed_and_cleans_tmp(tmp_path):
     # attempts=1: the automatic retry is already spent, so this failure is final.
     job = job_row(attempts=1)

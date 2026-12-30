@@ -224,9 +224,19 @@ def test_mark_failed_bounds_and_stores_message():
     run(jobs.mark_failed(db, row["id"], "boom " + "x" * 800))
 
     query, args = db.calls[0][1], db.calls[0][2]
-    assert "status = $2" in query
-    assert args[1] == "failed"
-    assert len(args[2]) == 500
+    assert "status = 'failed'" in query
+    assert len(args[1]) == 500
+
+
+def test_mark_failed_never_overwrites_a_settled_job():
+    """A late failure must not turn a cancellation (or a success) into an error."""
+    db = FakeDatabase()
+    db.queue_fetchrow(None)
+
+    assert run(jobs.mark_failed(db, uuid4(), "boom")) is None
+
+    query = db.calls[0][1]
+    assert "status not in ('ready', 'cancelled')" in query
 
 
 def test_mark_cancelled_sets_cancel_flag():
@@ -399,6 +409,9 @@ def test_requeue_job_requeues_only_a_running_job_and_spends_an_attempt():
     assert method == "fetchrow"
     assert "set status = 'queued', attempts = attempts + 1" in query
     assert "status in ('resolving', 'downloading', 'processing')" in query
+    # A cancel that arrived during the failed attempt must survive the requeue:
+    # it is never cleared by the SET, only listed in the returned columns.
+    assert "cancel_requested = false" not in query
     assert args == (job["id"], "")
 
 
@@ -415,6 +428,8 @@ def test_retry_job_resets_a_failed_job_in_place():
     assert "status = 'queued', attempts = 0" in query
     assert "asset_id = null" in query
     assert "where id = $1 and user_id = $2 and status = any($3::text[])" in query
+    # A per-item row is retried through its playlist, not re-queued itself.
+    assert "and kind <> 'playlist_item'" in query
     assert args[0] == job["id"]
     assert args[1] == job["user_id"]
     assert sorted(jobs.RETRYABLE_STATUSES) == list(args[2])
@@ -456,15 +471,17 @@ def test_delete_job_removes_child_rows_and_the_job_itself():
     assert run(jobs.delete_job(db, job["id"], job["user_id"])) is True
 
     method, query, args = db.calls[0]
-    assert method == "execute"
-    assert "kind = 'playlist_item'" in query
-    assert "where id = $2 and user_id = $1" in query
-    assert args == (job["user_id"], job["id"])
-
-    method, query, args = db.calls[1]
     assert method == "fetchrow"
-    assert "delete from" in query
+    # One statement, so a refused parent never loses its children.
+    assert query.startswith("with parent as (")
     assert "status = any($3::text[])" in query
+    # Children of a playlist job only, never of a single download.
+    assert "parent.kind = 'playlist'" in query
+    assert "child.kind = 'playlist_item'" in query
+    assert "child.playlist_id = parent.playlist_id" in query
+    assert "returning id from parent" not in query
+    assert args[0] == job["id"]
+    assert args[1] == job["user_id"]
     assert sorted(jobs.REMOVABLE_STATUSES) == list(args[2])
 
 

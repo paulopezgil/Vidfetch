@@ -1563,5 +1563,31 @@ def test_friendly_error_network_and_unsupported():
     )
 
 
+def test_is_transient_error_keeps_retrying_only_what_can_change():
+    """#49: the automatic retry is only worth a second attempt sometimes."""
+    # Worth another attempt: a blip, not a fact about the media.
+    assert ytdlp.is_transient_error(
+        ytdlp.friendly_error(RuntimeError("getaddrinfo failed"))
+    )
+    assert ytdlp.is_transient_error(
+        ytdlp.friendly_error(RuntimeError("HTTP Error 429: Too Many Requests"))
+    )
+    assert ytdlp.is_transient_error("")
+
+    # Not worth it: the same request fails the same way.
+    assert not ytdlp.is_transient_error(
+        ytdlp.friendly_error(RuntimeError("Unsupported URL: foo"))
+    )
+    assert not ytdlp.is_transient_error(
+        ytdlp.friendly_error(RuntimeError("ERROR: Video unavailable"))
+    )
+    assert not ytdlp.is_transient_error(
+        "This video requires sign-in or age confirmation, which is not supported."
+    )
+    assert not ytdlp.is_transient_error(
+        "Not enough disk space to complete the download. Free up space and try again."
+    )
+
+
 def test_embed_cover_art_is_best_effort_without_files(tmp_path):
     assert ytdlp._embed_cover_art(tmp_path / "missing.mp3", tmp_path / "c.jpg") is False

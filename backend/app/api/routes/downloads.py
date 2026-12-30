@@ -217,7 +217,12 @@ async def retry_download(
         raise _unavailable() from exc
     if row is None:
         raise _not_found()
-    if row.get("status") not in jobs.RETRYABLE_STATUSES:
+    # A per-item row is the record of a playlist run, not a download of its
+    # own: re-queueing it would only be failed again by the dispatcher, and the
+    # item is retried through its playlist or as a fresh single download.
+    if row.get("status") not in jobs.RETRYABLE_STATUSES or (
+        row.get("kind") == "playlist_item"
+    ):
         raise ApiError(
             409,
             "job_not_retryable",
@@ -235,7 +240,13 @@ async def retry_download(
             "job_not_retryable",
             "Only a failed or cancelled download can be retried.",
         )
-    return DownloadJobOut.model_validate(updated)
+    # Re-read so the response carries the item tally of a playlist job, which
+    # RETURNING cannot compute.
+    try:
+        refreshed = await jobs.get_job(db, job_id, user_id=profile.id)
+    except DB_UNAVAILABLE as exc:
+        raise _unavailable() from exc
+    return DownloadJobOut.model_validate(refreshed or updated)
 
 
 @router.delete("/api/downloads/{job_id}", status_code=status.HTTP_204_NO_CONTENT)

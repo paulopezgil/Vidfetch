@@ -181,7 +181,7 @@ export const ca = {
     "Enganxa un enllaç de qualsevol d’aquestes plataformes, o de qualsevol altre lloc compatible amb yt-dlp, per començar.",
   "dashboard.activeDownloads": "Descàrregues actives",
   "dashboard.noActive": "No hi ha cap descàrrega activa.",
-  "dashboard.failedDownloads": "Descàrregues fallides",
+  "dashboard.failedDownloads": "Descàrregues fallides o cancel·lades",
   "dashboard.recentlyFinished": "Acabades fa poc",
 
   // ── offline.* — connection banner and queued-edit sync ────────────────────
@@ -278,9 +278,10 @@ export const ca = {
   "job.songProgressAria": "Progrés de la cançó {index}",
   "job.etaRemaining": "{eta} restants",
   "job.failed": "No s’ha pogut preparar el fitxer.",
-  "job.retryAria": "Torna a provar {title}",
+  "job.cancelledHint": "Descàrrega cancel·lada. La pots tornar a provar o eliminar.",
+  "job.retryAria": "Torna-ho a provar: {title}",
   "job.retrying": "S’està reintentant…",
-  "job.deleteAria": "Elimina {title} de les descàrregues",
+  "job.deleteAria": "Elimina: {title}",
   "job.deleting": "S’està eliminant…",
   "job.playlistTally": "{ready}/{total}",
   "job.playlistTallyAria": "{ready} de {total} elements llestos",
@@ -290,7 +291,7 @@ export const ca = {
   "job.itemsLoading": "S’estan carregant els elements…",
   "job.itemsFailed": "No s’han pogut carregar els elements de la llista.",
   "job.itemsEmpty": "Aquesta llista no té elements.",
-  "job.retryItemAria": "Torna a provar {title}",
+  "job.retryItemAria": "Torna-ho a provar: {title}",
 
   // ── progress.* — progress indicators ──────────────────────────────────────
   "progress.label": "Progrés",

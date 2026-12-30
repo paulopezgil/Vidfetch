@@ -15,7 +15,7 @@ import Spinner from "../components/Spinner";
 import TransferPanel from "../components/TransferPanel";
 import { useToast } from "../components/Toast";
 import { useDownloads } from "../downloads/DownloadsProvider";
-import { downloadListSections } from "../lib/jobs";
+import { downloadListSections, isRetryableJob } from "../lib/jobs";
 import { formatFromSelector } from "../lib/formats";
 import { useI18n } from "../i18n";
 
@@ -66,7 +66,7 @@ export default function Dashboard() {
   // The two finished sections. Per-song child jobs are left out: the playlist
   // row already carries their state and progress, so a failed playlist must not
   // also read as its 40 failed songs.
-  const { failed: failedJobs, recent: recentFinished } = useMemo(
+  const { unsuccessful: failedJobs, recent: recentFinished } = useMemo(
     () => downloadListSections(finishedJobs),
     [finishedJobs],
   );
@@ -199,8 +199,8 @@ export default function Dashboard() {
       key={job.id}
       job={job}
       onCancel={handleCancel}
-      onRetry={job.status === "failed" ? handleRetry : undefined}
-      onDelete={job.status === "failed" ? handleDelete : undefined}
+      onRetry={isRetryableJob(job) ? handleRetry : undefined}
+      onDelete={isRetryableJob(job) ? handleDelete : undefined}
       onRetryItem={(item) => handleRetryItem(job, item)}
     />
   );

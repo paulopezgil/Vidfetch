@@ -417,14 +417,22 @@ async def mark_ready(
 async def mark_failed(
     db: Database, job_id: str | UUID, message: str
 ) -> dict[str, Any] | None:
-    """Finish a job as failed with a safe, bounded message."""
-    return await update_job(
-        db,
-        job_id,
-        status="failed",
-        error=(message or "Download failed.")[:500],
-        completed_at=_now(),
+    """Finish a job as failed with a safe, bounded message.
+
+    A job that already settled — the user cancelled it, or another worker
+    finished it — is left alone: a late failure must never turn a cancellation
+    into an error row.
+    """
+    record = await db.fetchrow(
+        f"update {db.schema_sql}.download_jobs set "
+        f"status = 'failed', error = $2, completed_at = $3, updated_at = now() "
+        f"where id = $1 and status not in ('ready', 'cancelled') "
+        f"returning {JOB_COLUMNS}",
+        _as_uuid(job_id),
+        (message or "Download failed.")[:500],
+        _now(),
     )
+    return _row(record)
 
 
 async def mark_cancelled(
@@ -462,15 +470,17 @@ async def requeue_job(
     """Put a running job back in the queue after a transient failure.
 
     This is the automatic retry, not the user's: the attempt counter grows so a
-    job cannot bounce forever, and a job that already reached a terminal state
-    (for example because its cancellation won the race) is left alone.
+    job cannot bounce forever. ``cancel_requested`` is deliberately left alone:
+    a cancellation that arrived while the failed attempt was running must still
+    win, and the re-claimed job is cancelled on pickup instead of downloading
+    again.
     """
     record = await db.fetchrow(
         f"update {db.schema_sql}.download_jobs set "
         f"status = 'queued', attempts = attempts + 1, progress = 0, "
         f"downloaded_bytes = 0, total_bytes = 0, speed = 0, "
         f"eta_seconds = null, error = $2, current_item_title = '', "
-        f"current_item_progress = 0, cancel_requested = false, "
+        f"current_item_progress = 0, "
         f"started_at = null, completed_at = null, updated_at = now() "
         f"where id = $1 and status in "
         f"('resolving', 'downloading', 'processing') "
@@ -500,6 +510,7 @@ async def retry_job(
         f"current_item_title = '', current_item_progress = 0, "
         f"started_at = null, completed_at = null, updated_at = now() "
         f"where id = $1 and user_id = $2 and status = any($3::text[]) "
+        f"and kind <> 'playlist_item' "
         f"returning {JOB_COLUMNS}",
         _as_uuid(job_id),
         _as_uuid(user_id),
@@ -526,26 +537,32 @@ async def delete_job(
 ) -> bool:
     """Delete one of the caller's failed or cancelled jobs.
 
-    A playlist job takes its per-item child rows with it: those are the history
-    of that run. Shared media is never deleted here — the cache belongs to
-    everyone who downloaded the same asset.
+    A ``playlist`` job takes its per-item child rows with it: those are the
+    history of that run, and the only rows that delete is ever allowed to touch
+    besides the job itself. Deleting one item row leaves its siblings alone.
+    Shared media is never deleted here — the cache belongs to everyone who
+    downloaded the same asset.
+
+    Both deletes are one statement so the child rows can never disappear for a
+    parent that was refused: the ``parent`` CTE is the status-guarded delete,
+    and the ``children`` CTE only sees what it removed.
     """
-    identifier = _as_uuid(job_id)
-    owner = _as_uuid(user_id)
-    await db.execute(
-        f"delete from {db.schema_sql}.download_jobs "
-        f"where user_id = $1 and kind = 'playlist_item' and playlist_id = "
-        f"(select playlist_id from {db.schema_sql}.download_jobs "
-        f"where id = $2 and user_id = $1)",
-        owner,
-        identifier,
-    )
     record = await db.fetchrow(
-        f"delete from {db.schema_sql}.download_jobs "
-        f"where id = $1 and user_id = $2 and status = any($3::text[]) "
-        f"returning id",
-        identifier,
-        owner,
+        f"with parent as ("
+        f"  delete from {db.schema_sql}.download_jobs "
+        f"  where id = $1 and user_id = $2 and status = any($3::text[]) "
+        f"  returning id, kind, playlist_id"
+        f"), children as ("
+        f"  delete from {db.schema_sql}.download_jobs child "
+        f"  using parent "
+        f"  where parent.kind = 'playlist' "
+        f"    and child.user_id = $2 "
+        f"    and child.kind = 'playlist_item' "
+        f"    and child.playlist_id = parent.playlist_id "
+        f"  returning child.id"
+        f") select id from parent",
+        _as_uuid(job_id),
+        _as_uuid(user_id),
         sorted(REMOVABLE_STATUSES),
     )
     return record is not None

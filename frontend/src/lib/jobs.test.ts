@@ -96,7 +96,7 @@ describe("downloadListSections", () => {
     // A playlist download is one playlist job plus one `playlist_item` job per
     // song. The playlist row already carries the state and the progress, so the
     // songs must not appear as extra failed or finished downloads.
-    const { failed, recent } = downloadListSections(
+    const { unsuccessful, recent } = downloadListSections(
       [
         finished("playlist", "failed", 1),
         finished("song-1", "failed", 2, { kind: "playlist_item" }),
@@ -107,12 +107,12 @@ describe("downloadListSections", () => {
       NOW,
     );
 
-    expect(failed.map((job) => job.id)).toEqual(["playlist"]);
+    expect(unsuccessful.map((job) => job.id)).toEqual(["playlist"]);
     expect(recent.map((job) => job.id)).toEqual(["ready-playlist"]);
   });
 
-  it("splits failed from ready and drops cancelled jobs", () => {
-    const { failed, recent } = downloadListSections(
+  it("lists failed and cancelled downloads, and the recent ready ones", () => {
+    const { unsuccessful, recent } = downloadListSections(
       [
         finished("ok-1", "ready", 1),
         finished("bad-1", "failed", 2),
@@ -122,7 +122,7 @@ describe("downloadListSections", () => {
       NOW,
     );
 
-    expect(failed.map((job) => job.id)).toEqual(["bad-1"]);
+    expect(unsuccessful.map((job) => job.id)).toEqual(["bad-1", "gone-1"]);
     expect(recent.map((job) => job.id)).toEqual(["ok-1", "ok-2"]);
   });
 
@@ -206,6 +206,13 @@ describe("playlistTally", () => {
     expect(
       playlistTally({ item_count: 3, ready_item_count: 9, failed_item_count: 9 }),
     ).toEqual({ total: 3, ready: 3, failed: 0, state: "complete" });
+  });
+
+  it("reports an all-failed playlist as partial, not pending", () => {
+    // A grey "0/12" next to a red FAILED chip would contradict itself.
+    expect(
+      playlistTally({ item_count: 12, ready_item_count: 0, failed_item_count: 12 }),
+    ).toEqual({ total: 12, ready: 0, failed: 12, state: "partial" });
   });
 
   it("stays pending when the backend does not report a tally", () => {

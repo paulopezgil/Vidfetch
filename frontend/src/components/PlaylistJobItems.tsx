@@ -72,11 +72,15 @@ export default function PlaylistJobItems({
       setRetrying(item.id);
       try {
         await onRetryItem(item);
+        // The retry is a fresh download of that song, so the row keeps its
+        // status until the playlist itself runs again; reloading keeps the
+        // list honest instead of leaving a button that looks unimplemented.
+        await load();
       } finally {
         setRetrying(null);
       }
     },
-    [onRetryItem, retrying],
+    [load, onRetryItem, retrying],
   );
 
   if (error) {

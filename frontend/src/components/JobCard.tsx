@@ -267,10 +267,12 @@ export default function JobCard({
         </div>
       ) : null}
 
-      {job.status === "failed" ? (
+      {job.status === "failed" || job.status === "cancelled" ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-body-small text-on-surface-variant">
-            {job.error || t("job.failed")}
+            {job.status === "cancelled"
+              ? t("job.cancelledHint")
+              : job.error || t("job.failed")}
           </p>
           {onRetry || onDelete ? (
             <div className="flex shrink-0 items-center gap-1">

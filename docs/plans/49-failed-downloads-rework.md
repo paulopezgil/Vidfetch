@@ -40,6 +40,9 @@ from there, and a first transient failure reaches the user as a permanent one.
    the playlist's items with a per-item retry, using the existing
    `GET /api/playlists/{id}` payload. The playlist title links to the playlist
    page, which is what "opened in the downloads tab" means for a playlist.
+   Cancelled downloads join the failed ones in that section (it is the only
+   place that can retry or delete them), so the section reads "failed or
+   cancelled".
 7. New strings in `ca`, `eu` and `ar` (the three catalogs; `ca` is the typed
    source of truth).
 
@@ -57,10 +60,12 @@ from there, and a first transient failure reaches the user as a permanent one.
   authorization, their status guards and their error codes.
 - `backend/tests/v2/test_worker.py`: a transient first failure re-queues the job
   once; a permanent failure does not; the second failure is terminal.
+- `backend/tests/integration/test_schema_contract.py`: probes for the new
+  projections and statements, so PostgreSQL plans them before production.
 - `frontend/src/components/JobCard.test.tsx` and a new
-  `frontend/src/components/PlaylistJobCard.test.tsx`: retry/delete on a failed
-  card, the tally chip for a complete vs partial playlist, and the expanded
-  item list.
+  `frontend/src/components/PlaylistJobItems.test.tsx`: retry/delete on a failed
+  card, the tally chip for a complete vs partial playlist, and the item rows
+  with their per-item retry.
 - `npm run build` (tsc) plus `npm test`, `python3 -m pytest backend/tests -q`
   and `ruff check backend` for the whole change.
 

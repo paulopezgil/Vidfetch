@@ -401,7 +401,9 @@ class Worker:
             await self.jobs.mark_cancelled(self.db, key)
             return
         except self.ytdlp.DownloadError as exc:
-            await self._fail_job(job, exc.message)
+            await self._fail_job(
+                job, exc.message, retryable=ytdlp_service.is_transient_error(exc.message)
+            )
             return
         except Exception:  # noqa: BLE001 - unexpected extraction failure
             logger.exception("Metadata extraction failed for job %s", key)
@@ -1600,6 +1602,7 @@ class Worker:
                 asset_ready,
                 exc.message,
                 job=job if playlist is None else None,
+                retryable=ytdlp_service.is_transient_error(exc.message),
             )
             return _DownloadOutcome(error=message)
         except (OSError, StorageError) as exc:
@@ -1611,6 +1614,7 @@ class Worker:
                 "The downloaded file could not be stored. Check server storage "
                 "and try again.",
                 job=job if playlist is None else None,
+                retryable=False,
             )
             return _DownloadOutcome(error=message)
         except Exception:  # noqa: BLE001 - unexpected failure
@@ -1637,6 +1641,7 @@ class Worker:
         *,
         cancelled: bool = False,
         job: dict[str, Any] | None = None,
+        retryable: bool = True,
     ) -> str:
         """Fail the claimed asset, and the job when ``job`` is given.
 
@@ -1653,7 +1658,7 @@ class Worker:
             if cancelled:
                 await self.jobs.mark_cancelled(self.db, job_id)
             else:
-                await self._fail_job(job, safe)
+                await self._fail_job(job, safe, retryable=retryable)
         return safe
 
     async def _fetch_thumbnail(

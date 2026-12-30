@@ -411,6 +411,40 @@ def test_every_service_column_projection_resolves_against_the_schema(db_run):
                 f"select {jobs.JOB_COLUMNS} from {schema}.download_jobs limit 0",
                 (),
             ),
+            "jobs_with_tally": (
+                f"select {jobs.select_columns(schema)} "
+                f"from {schema}.download_jobs limit 0",
+                (),
+            ),
+            "jobs_requeue": (
+                f"update {schema}.download_jobs set status = 'queued', "
+                "attempts = attempts + 1 where id = $1 "
+                "and status in ('resolving', 'downloading', 'processing') "
+                "returning " + jobs.JOB_COLUMNS,
+                (uuid4(),),
+            ),
+            "jobs_retry": (
+                f"update {schema}.download_jobs set status = 'queued', "
+                "attempts = 0 where id = $1 and user_id = $2 "
+                "and status = any($3::text[]) and kind <> 'playlist_item' "
+                "returning " + jobs.JOB_COLUMNS,
+                (uuid4(), uuid4(), ["failed", "cancelled"]),
+            ),
+            "jobs_delete_with_children": (
+                f"with parent as ("
+                f"  delete from {schema}.download_jobs "
+                f"  where id = $1 and user_id = $2 and status = any($3::text[]) "
+                f"  returning id, kind, playlist_id"
+                f"), children as ("
+                f"  delete from {schema}.download_jobs child "
+                f"  using parent "
+                f"  where parent.kind = 'playlist' and child.user_id = $2 "
+                f"    and child.kind = 'playlist_item' "
+                f"    and child.playlist_id = parent.playlist_id "
+                f"  returning child.id"
+                f") select id from parent",
+                (uuid4(), uuid4(), ["failed", "cancelled"]),
+            ),
             "assets": (
                 f"select {assets.ASSET_COLUMNS} from {schema}.media_assets limit 0",
                 (),

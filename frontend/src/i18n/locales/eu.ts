@@ -163,7 +163,7 @@ export const eu = {
     "Itsatsi plataforma hauetako edozeinen esteka, edo yt-dlp-rekin bateragarria den beste edozein gunetakoa, hasteko.",
   "dashboard.activeDownloads": "Deskarga aktiboak",
   "dashboard.noActive": "Ez dago deskarga aktiborik.",
-  "dashboard.failedDownloads": "Huts egindako deskargak",
+  "dashboard.failedDownloads": "Huts egindako edo bertan behera utzitako deskargak",
   "dashboard.recentlyFinished": "Duela gutxi amaituta",
 
   // ── offline.* ─────────────────────────────────────────────────────────────
@@ -260,9 +260,10 @@ export const eu = {
   "job.songProgressAria": "{index}. abestiaren aurrerapena",
   "job.etaRemaining": "{eta} falta dira",
   "job.failed": "Ezin izan da fitxategia prestatu.",
-  "job.retryAria": "Saiatu berriro {title}",
+  "job.cancelledHint": "Deskarga bertan behera utzita. Berriro saia dezakezu edo ezaba dezakezu.",
+  "job.retryAria": "Saiatu berriro: {title}",
   "job.retrying": "Berriro saiatzen…",
-  "job.deleteAria": "Ezabatu {title} deskargetatik",
+  "job.deleteAria": "Ezabatu: {title}",
   "job.deleting": "Ezabatzen…",
   "job.playlistTally": "{ready}/{total}",
   "job.playlistTallyAria": "{ready}/{total} elementu prest",
@@ -272,7 +273,7 @@ export const eu = {
   "job.itemsLoading": "Elementuak kargatzen…",
   "job.itemsFailed": "Ezin izan dira zerrendako elementuak kargatu.",
   "job.itemsEmpty": "Zerrenda honek ez du elementurik.",
-  "job.retryItemAria": "Saiatu berriro {title}",
+  "job.retryItemAria": "Saiatu berriro: {title}",
 
   // ── progress.* ────────────────────────────────────────────────────────────
   "progress.label": "Aurrerapena",

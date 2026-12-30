@@ -30,8 +30,8 @@ const RECENT_LIMIT = 3;
 
 /** The two lists the Downloads tab renders below the active downloads. */
 export interface DownloadListSections {
-  /** Every download that failed, however old. */
-  failed: DownloadJob[];
+  /** Every download that failed or was cancelled, however old. */
+  unsuccessful: DownloadJob[];
   /** The newest ready downloads of the last few minutes. */
   recent: DownloadJob[];
 }
@@ -66,7 +66,10 @@ export function downloadListSections(
   const listed = finishedJobs.filter((job) => job.kind !== "playlist_item");
 
   return {
-    failed: listed.filter((job) => job.status === "failed"),
+    // Cancelled jobs belong here as well: they are just as unfinished as a
+    // failure, and this section is the only place that can retry or delete
+    // them.
+    unsuccessful: listed.filter((job) => isRetryableJob(job)),
     recent: listed
       .filter((job) => job.status === "ready" && isRecentJob(job, now))
       .sort((a, b) => finishedStamp(b) - finishedStamp(a))
@@ -103,8 +106,15 @@ export function playlistTally(
     Math.max(0, job.failed_item_count || 0),
     total - ready,
   );
+  // Anything that is not "every item ready" is amber, including a playlist
+  // where every item failed: a grey "0/12" next to a red FAILED chip would say
+  // two different things about the same run.
   const state: PlaylistTallyState =
-    total > 0 && ready >= total ? "complete" : ready > 0 ? "partial" : "pending";
+    total > 0 && ready >= total
+      ? "complete"
+      : ready > 0 || failed > 0
+        ? "partial"
+        : "pending";
   return { total, ready, failed, state };
 }
 

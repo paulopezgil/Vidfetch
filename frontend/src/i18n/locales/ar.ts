@@ -164,7 +164,7 @@ export const ar = {
     "الصق رابطًا من أي من هذه المنصات، أو من أي موقع آخر متوافق مع yt-dlp، للبدء.",
   "dashboard.activeDownloads": "التنزيلات النشطة",
   "dashboard.noActive": "لا توجد تنزيلات نشطة.",
-  "dashboard.failedDownloads": "التنزيلات الفاشلة",
+  "dashboard.failedDownloads": "تنزيلات فاشلة أو ملغاة",
   "dashboard.recentlyFinished": "اكتملت مؤخرًا",
 
   // ── offline.* ─────────────────────────────────────────────────────────────
@@ -259,9 +259,10 @@ export const ar = {
   "job.songProgressAria": "تقدم الأغنية {index}",
   "job.etaRemaining": "متبقٍ {eta}",
   "job.failed": "تعذّر تحضير الملف.",
-  "job.retryAria": "إعادة محاولة {title}",
+  "job.cancelledHint": "أُلغي التنزيل. يمكنك إعادة المحاولة أو حذفه.",
+  "job.retryAria": "أعد المحاولة: {title}",
   "job.retrying": "جارٍ إعادة المحاولة…",
-  "job.deleteAria": "حذف {title} من التنزيلات",
+  "job.deleteAria": "حذف: {title}",
   "job.deleting": "جارٍ الحذف…",
   "job.playlistTally": "{ready}/{total}",
   "job.playlistTallyAria": "{ready} من {total} عناصر جاهزة",
@@ -271,7 +272,7 @@ export const ar = {
   "job.itemsLoading": "جارٍ تحميل العناصر…",
   "job.itemsFailed": "تعذّر تحميل عناصر القائمة.",
   "job.itemsEmpty": "لا تحتوي هذه القائمة على عناصر.",
-  "job.retryItemAria": "إعادة محاولة {title}",
+  "job.retryItemAria": "أعد المحاولة: {title}",
 
   // ── progress.* ────────────────────────────────────────────────────────────
   "progress.label": "التقدم",

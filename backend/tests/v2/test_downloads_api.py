@@ -553,7 +553,7 @@ def test_retry_failed_job_requeues_it(tmp_path):
     failed = job_row(user_id=profile["id"], status="failed", attempts=1)
     requeued = {**failed, "status": "queued", "attempts": 0}
     db = FakeDatabase()
-    db.queue_fetchrow(profile, failed, requeued)
+    db.queue_fetchrow(profile, failed, requeued, requeued)
 
     with app_client(settings, db) as (app, client):
         response = client.post(
@@ -564,6 +564,25 @@ def test_retry_failed_job_requeues_it(tmp_path):
     assert response.json()["status"] == "queued"
     assert response.json()["attempts"] == 0
     assert "status = 'queued', attempts = 0" in db.calls[2][1]
+    # The response comes from a read, so a playlist tally is included.
+    assert "as ready_item_count" in db.calls[3][1]
+
+
+def test_retry_refuses_a_per_item_row(tmp_path):
+    """Re-queueing a playlist_item row would only be failed again."""
+    settings = make_settings(tmp_path)
+    profile = _approved()
+    item = job_row(user_id=profile["id"], status="failed", kind="playlist_item")
+    db = FakeDatabase()
+    db.queue_fetchrow(profile, item)
+
+    with app_client(settings, db) as (app, client):
+        response = client.post(
+            f"/api/downloads/{item['id']}/retry", headers=_headers(profile)
+        )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "job_not_retryable"
 
 
 def test_retry_refuses_a_job_that_never_failed(tmp_path):
@@ -629,8 +648,10 @@ def test_delete_failed_job_removes_it(tmp_path):
         )
 
     assert response.status_code == 204
-    assert "kind = 'playlist_item'" in db.calls[2][1]
-    assert "delete from" in db.calls[3][1]
+    # One guarded statement deletes the job and, for a playlist, its children.
+    assert db.calls[2][0] == "fetchrow"
+    assert "with parent as (" in db.calls[2][1]
+    assert '"public".download_jobs' in db.calls[2][1]
 
 
 def test_delete_refuses_a_ready_job(tmp_path):
