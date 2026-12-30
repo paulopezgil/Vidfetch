@@ -112,15 +112,16 @@ export default function UserPlaylistDetail() {
   }, [detail]);
   useEffect(() => () => setActivePlaylistTitle(null), []);
 
-  // The playlist's rows as the bulk offline action sees them: media only, since
-  // an image has no listening copy to cache.
+  // The playlist's rows as the bulk offline action sees them. Every row is
+  // passed, including an image (no listening copy to cache) and a track with
+  // no asset yet, so the button can tell "all cached" from "some missing".
   const offlineItems = useMemo<OfflineBatchItem[]>(
     () =>
-      (detail?.items ?? []).flatMap((track) => {
-        const kind = mediaTypeFor(track);
-        if (kind === "image" || !track.asset_id) return [];
-        return [{ assetId: track.asset_id, title: track.title, kind }];
-      }),
+      (detail?.items ?? []).map((track) => ({
+        assetId: mediaTypeFor(track) === "image" ? null : track.asset_id,
+        title: track.title,
+        kind: mediaTypeFor(track) === "video" ? "video" : "audio",
+      })),
     [detail?.items],
   );
 

@@ -165,14 +165,15 @@ export default function ArtistsAlbums({
     ? groups.find((group) => group.name === selected) ?? null
     : null;
 
-  // Everything in the open album (or artist) that can be cached locally.
+  // Every track of the open album (or artist), including the ones the server
+  // has not downloaded yet: those are why it can be only partly offline.
   const groupOfflineItems = useMemo<OfflineBatchItem[]>(() => {
     if (!selectedGroup) return [];
-    return selectedGroup.tracks.flatMap((track) => {
-      const kind = mediaTypeFor(track);
-      if (kind === "image" || !track.asset_id) return [];
-      return [{ assetId: track.asset_id, title: track.title, kind }];
-    });
+    return selectedGroup.tracks.map((track) => ({
+      assetId: mediaTypeFor(track) === "image" ? null : track.asset_id,
+      title: track.title,
+      kind: mediaTypeFor(track) === "video" ? "video" : "audio",
+    }));
   }, [selectedGroup]);
 
   const changeTab = useCallback((value: string) => {
@@ -260,7 +261,7 @@ export default function ArtistsAlbums({
               aria-labelledby="group-heading"
               className="space-y-3"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <IconButton
                   label={
                     tab === "artists"

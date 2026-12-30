@@ -10,7 +10,7 @@ import type {
 import { formatDuration } from "../lib";
 import { useI18n } from "../i18n";
 import { formatFromSelector, isAudioFormat } from "../lib/formats";
-import { extensionOf } from "../lib/trackDisplay";
+import { extensionOf, mediaTypeFor } from "../lib/trackDisplay";
 import {
   deletePlaylist,
   downloadPlaylistZip,
@@ -206,17 +206,28 @@ export default function PlaylistDetail() {
     return () => window.clearInterval(interval);
   }, [shouldPoll, refresh]);
 
-  // The ready items of the playlist, as the bulk offline action sees them.
+  // Every item, as the bulk offline action sees it: the rows with no asset are
+  // what keep a playlist from reading as fully available offline. The kind is
+  // per row, from the same adapter the player queue uses, so a playlist whose
+  // format was switched mid-life labels each copy correctly.
   const offlineItems = useMemo<OfflineBatchItem[]>(
     () =>
-      items
-        .filter((item) => item.status === "ready" && item.asset_id)
-        .map((item) => ({
-          assetId: item.asset_id,
-          title: item.title,
-          kind: mediaTypeForSelector(detail?.format_selector ?? ""),
-        })),
-    [detail?.format_selector, items],
+      items.map((item) => ({
+        assetId: item.asset_id,
+        title: item.title,
+        kind:
+          mediaTypeFor(
+            playlistItemToTrack(
+              item,
+              detail?.format_selector ?? "",
+              detail?.channel ?? "",
+              detail?.title ?? "",
+            ),
+          ) === "video"
+            ? "video"
+            : "audio",
+      })),
+    [detail?.channel, detail?.format_selector, detail?.title, items],
   );
 
   const startJob = useCallback(

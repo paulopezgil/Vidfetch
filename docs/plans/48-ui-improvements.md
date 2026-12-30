@@ -19,13 +19,22 @@ This branch only checks it still holds and closes that half of the issue.
    them into the local media cache. It reuses `saveOfflineMedia`, so the work
    goes through the shared transfer queue (two at a time, visible in the
    transfers panel, cancellable there) instead of opening a second downloader.
-   - Idle, nothing saved: "make available offline", with the count of items.
+   - Idle, nothing saved: "make available offline".
    - Idle, some saved: the same action with a `saved/total` tally.
-   - Running: disabled, with a spinner and the live `saved/total`.
-   - Complete: a non-interactive "available offline" state with a check, like
-     the per-song control, so the collection reads as done at a glance.
-   - A save that fails (quota, offline, storage disabled) is reported with a
-     toast that says how many items failed, never silently.
+   - Running: disabled, with a spinner and the live `saved/total`. The running
+     state is read from the transfer queue, so leaving the page and coming back
+     still shows the copies in flight.
+   - Complete: a disabled "available offline" control, so the collection reads
+     as done at a glance — but only when nothing in it is left undownloaded. A
+     collection with undownloaded rows says how many are still missing instead
+     of claiming the whole thing is offline.
+   - A save that fails (offline, storage disabled) is reported with a toast
+     that says how many items failed, never silently. A copy the user cancels
+     from the transfers panel is reported as skipped, not as a failure, and a
+     full disk stops the run rather than downloading bodies it cannot keep.
+5. **`runOfflineBatch`** in `offline/batch.ts` does the fan-out: a bounded
+   number of copies in flight, the skipped/failed distinction and the early
+   abort, all without React.
 2. **Where it appears** — the header of each collection view, next to its
    existing actions:
    - the imported playlist page (`PlaylistDetail`),
@@ -47,10 +56,15 @@ This branch only checks it still holds and closes that half of the issue.
 
 ## Tests
 
-- `frontend/src/offline/batch.test.ts`: the plan drops asset-less and duplicate
-  items, counts what is already saved, and reports what is still pending.
-- `frontend/src/components/OfflineAllButton.test.tsx`: the four label states
-  (idle, partial, running, complete) and the accessible name.
+- `frontend/src/offline/batch.test.ts`: the plan drops duplicate assets, counts
+  what is saved, still to copy and still undownloaded; the runner copies each
+  target once, keeps the copies in flight bounded, counts a cancellation as
+  skipped, stops on a full disk, and treats a throwing save as one failure.
+- `frontend/src/components/OfflineAllButton.test.tsx`: the rendered states —
+  action, partial tally, available-offline, still-missing — and that it stays
+  out of the way when nothing is downloaded. The interactive path (a click
+  starting the copies) is covered by the runner tests above: the frontend test
+  setup is server-render only, with no DOM.
 - `npm test`, `tsc` (`npm run build`), `python3 -m pytest backend/tests -q` and
   `ruff check backend` (the backend is untouched, but the suite must stay green).
 
