@@ -76,7 +76,7 @@ async def search_youtube(
     profile: ProfileOut = Depends(require_approved),
     settings: Settings = Depends(get_settings),
 ) -> SearchResultListOut:
-    """Search YouTube (#46).
+    """Search YouTube (#53).
 
     The query is data, never a URL: the server builds the ``ytsearch`` target,
     so this endpoint cannot be pointed at another host. Failures are reported

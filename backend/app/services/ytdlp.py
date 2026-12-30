@@ -513,7 +513,16 @@ def search_videos(
     except DownloadError:
         raise
     except yt_dlp.utils.DownloadError as exc:
-        raise DownloadError(friendly_error(exc), code="search_failed") from exc
+        # The search frontend retries quietly and shows only its own late
+        # message, so the API answer is a fixed string: raw extractor output
+        # (consent walls, URLs, internal hostnames) must never reach it. The
+        # redacted detail is kept server-side for debugging.
+        logger.warning(
+            "Search failed: %s", redact_sensitive(str(exc))[:500]
+        )
+        raise DownloadError(
+            "Could not search right now.", code="search_failed"
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - never leak raw extractor output
         logger.warning("Search failed: %s", type(exc).__name__)
         raise DownloadError(

@@ -19,11 +19,16 @@ One endpoint the Home screen can call instead of pasting a URL.
   without bound).
 - Provider switch `YOUTUBE_SEARCH_PROVIDER`: `ytdlp` (default) or `none`.
   `none` answers 404 `search_disabled` so the frontend hides the affordance and
-  the app behaves exactly like today. Unknown values fail closed at settings
-  parsing and again in the service.
+  the app behaves exactly like today. Unknown values fail closed too: they are
+  mapped to `none` with a startup warning (a typo must not brick the whole
+  API at boot) and the service refuses any provider but `ytdlp`.
 - Errors: empty/over-long query → 400 `invalid_query`; upstream failure →
-  502 `search_failed` with a redacted, friendly message. The frontend retries
-  quietly, so no error text is user-facing copy.
+  502 `search_failed` with a fixed message ("Could not search right now.").
+  Raw extractor output never reaches the API answer; the redacted detail is
+  logged server-side only. The frontend retries quietly, so no error text is
+  user-facing copy.
+- Concurrent requests for the same uncached query share one upstream fetch
+  (per-key singleflight), so a stampede cannot bypass the cache.
 
 ## Out of scope
 

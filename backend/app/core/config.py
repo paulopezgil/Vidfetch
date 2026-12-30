@@ -11,6 +11,7 @@ uses the dataclass below so a bad environment cannot break v1 imports.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ from typing import Mapping
 from urllib.parse import urlsplit
 
 from .urls import UrlValidationError, validate_http_url
+
+logger = logging.getLogger("vidfetch.config")
 
 DEFAULT_DB_SCHEMA = "public"
 DEFAULT_AUTH_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days
@@ -88,13 +91,22 @@ def validate_schema_name(value: str) -> str:
 
 
 def _env_search_provider(env: Mapping[str, str]) -> str:
-    """Read ``YOUTUBE_SEARCH_PROVIDER``, failing closed on unknown values."""
+    """Read ``YOUTUBE_SEARCH_PROVIDER``, failing closed on unknown values.
+
+    An unrecognised value must not brick the whole API at boot (a typo would
+    take down every endpoint): it is mapped to ``none`` with a warning, so
+    search answers 404 ``search_disabled`` while everything else keeps working.
+    """
     raw = (env.get("YOUTUBE_SEARCH_PROVIDER") or "ytdlp").strip().lower()
     if raw not in SEARCH_PROVIDERS:
         allowed = ", ".join(sorted(SEARCH_PROVIDERS))
-        raise ConfigError(
-            f"YOUTUBE_SEARCH_PROVIDER must be one of: {allowed} (got {raw!r})."
+        logger.warning(
+            "YOUTUBE_SEARCH_PROVIDER must be one of: %s (got %r); "
+            "search is disabled.",
+            allowed,
+            raw,
         )
+        return "none"
     return raw
 
 
@@ -196,7 +208,7 @@ class Settings:
     # false so yt-dlp can never be pointed at loopback or private networks.
     allow_private_urls: bool = DEFAULT_ALLOW_PRIVATE_URLS
 
-    # YouTube search (#46). ``none`` disables the endpoint entirely.
+    # YouTube search (#53). ``none`` disables the endpoint entirely.
     youtube_search_provider: str = "ytdlp"
     search_result_limit: int = DEFAULT_SEARCH_RESULT_LIMIT
     search_cache_ttl_seconds: int = DEFAULT_SEARCH_CACHE_TTL_SECONDS

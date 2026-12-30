@@ -20,6 +20,9 @@ from . import ytdlp
 MAX_LIMIT = 25
 MIN_LIMIT = 1
 MAX_CACHE_ENTRIES = 200
+# Raw queries longer than this are rejected before any normalization or
+# cache-key work, so a multi-megabyte `q` cannot burn CPU per request.
+RAW_QUERY_MAX_CHARS = 1000
 
 
 class SearchDisabled(RuntimeError):
@@ -28,6 +31,11 @@ class SearchDisabled(RuntimeError):
 
 _cache: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}
 _lock = threading.Lock()
+# Per-key in-flight fetches: concurrent requests for the same uncached query
+# wait for the first one instead of each launching a yt-dlp subprocess. The
+# cache is the only upstream protection (there is no per-user rate cap), so a
+# stampede on one popular query would bypass it entirely.
+_inflight: dict[tuple[str, int], threading.Event] = {}
 
 
 def clamp_limit(limit: int | None, settings: Settings) -> int:
@@ -63,7 +71,8 @@ def search(
     Raises :class:`SearchDisabled` when the provider is ``none`` or unknown,
     and :class:`ytdlp.DownloadError` for a bad query or an upstream failure.
     Only successes are cached, so a transient failure is retried by the next
-    call instead of being remembered.
+    call instead of being remembered. Concurrent requests for the same uncached
+    query share one upstream fetch (singleflight).
     """
     provider = (settings.youtube_search_provider or "").strip().lower()
     if provider != "ytdlp":
@@ -71,28 +80,64 @@ def search(
         # that meant to disable search must never accidentally enable it.
         raise SearchDisabled(f"Search provider {provider or 'unset'!r} is off.")
 
+    if len(query or "") > RAW_QUERY_MAX_CHARS:
+        # Rejected before normalization and cache-key work: the cost of a
+        # hostile multi-megabyte query must be O(1), not O(n).
+        raise ytdlp.DownloadError(
+            "The search query is too long.", code="invalid_query"
+        )
+
     count = clamp_limit(limit, settings)
     key = _cache_key(query, count)
-    ttl = max(0, int(settings.search_cache_ttl_seconds))
-    now = time.monotonic()
+    try:
+        ttl = max(0, int(settings.search_cache_ttl_seconds))
+    except (TypeError, ValueError):
+        ttl = 0
 
-    with _lock:
-        cached = _cache.get(key)
-        if cached is not None:
-            stored_at, items = cached
-            if ttl > 0 and now - stored_at < ttl:
-                return [dict(item) for item in items]
-            _cache.pop(key, None)
-
-    items = ytdlp.search_videos(query, settings, limit=count)
-
-    if ttl > 0:
+    while True:
         with _lock:
-            if len(_cache) >= MAX_CACHE_ENTRIES:
-                # Bounded, not unbounded: drop the oldest entry (dicts keep
-                # insertion order) rather than letting queries accumulate.
-                oldest = next(iter(_cache), None)
-                if oldest is not None:
-                    _cache.pop(oldest, None)
-            _cache[key] = (now, [dict(item) for item in items])
-    return items
+            cached = _cache.get(key)
+            if cached is not None:
+                stored_at, items = cached
+                if ttl > 0 and time.monotonic() - stored_at < ttl:
+                    return [dict(item) for item in items]
+                _cache.pop(key, None)
+            event = _inflight.get(key)
+            if event is None:
+                event = threading.Event()
+                _inflight[key] = event
+                leader = True
+            else:
+                leader = False
+
+        if not leader:
+            # Someone else is fetching this exact query: wait for it, then
+            # loop around to serve the result from the cache it leaves behind.
+            # If the fetch failed, one of the waiters becomes the next leader.
+            event.wait()
+            continue
+
+        try:
+            items = ytdlp.search_videos(query, settings, limit=count)
+            if ttl > 0:
+                with _lock:
+                    if len(_cache) >= MAX_CACHE_ENTRIES:
+                        # Bounded, not unbounded: drop the oldest entry (dicts
+                        # keep insertion order) rather than letting queries
+                        # accumulate.
+                        oldest = next(iter(_cache), None)
+                        if oldest is not None:
+                            _cache.pop(oldest, None)
+                    # The timestamp is taken at store time, so a slow fetch
+                    # cannot store an already-expired entry.
+                    _cache[key] = (
+                        time.monotonic(),
+                        [dict(item) for item in items],
+                    )
+            return items
+        finally:
+            with _lock:
+                _inflight.pop(key, None)
+            # Wake the waiters even when the fetch raised, so a failure never
+            # leaves them blocked forever.
+            event.set()

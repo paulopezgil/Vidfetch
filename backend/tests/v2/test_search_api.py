@@ -105,6 +105,25 @@ def test_search_passes_the_requested_limit_through(tmp_path, monkeypatch):
     assert calls[0][2] == 5
 
 
+def test_search_degrades_a_partial_item_over_http(tmp_path, monkeypatch):
+    """Flat entries can lack fields; the schema must not turn them into 500s."""
+    partial = {"video_id": "abc123", "webpage_url": "https://youtu.be/abc123"}
+    settings, _ = _client(tmp_path, monkeypatch, items=[partial])
+    profile = _approved()
+    db = FakeDatabase()
+    db.queue_fetchrow(profile)
+
+    with app_client(settings, db) as (app, client):
+        response = client.get("/api/search?q=x", headers=_headers(profile))
+
+    assert response.status_code == 200
+    (item,) = response.json()["items"]
+    assert item["video_id"] == "abc123"
+    assert item["title"] == ""
+    assert item["duration_seconds"] is None
+    assert item["thumbnail_url"] is None
+
+
 def test_search_is_404_when_the_provider_is_off(tmp_path, monkeypatch):
     settings, calls = _client(
         tmp_path, monkeypatch, YOUTUBE_SEARCH_PROVIDER="none"

@@ -214,7 +214,7 @@ class DownloadJobOut(_ORMModel):
 
 
 class SearchResultOut(_ORMModel):
-    """One YouTube search result (#46).
+    """One YouTube search result (#53).
 
     Flat search entries can lack a field; every field but ``video_id`` is
     optional so the frontend degrades per field instead of failing the search.
